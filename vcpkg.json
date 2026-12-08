@@ -1,0 +1,11 @@
+{
+  "name": "snaplite",
+  "version": "1.0.0",
+  "dependencies": [
+    { "name": "tesseract", "default-features": false },
+    { "name": "leptonica", "default-features": false },
+    "nu-book-zxing-cpp",
+    "nlohmann-json",
+    "doctest"
+  ]
+}

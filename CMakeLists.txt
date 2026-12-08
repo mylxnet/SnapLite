@@ -1,0 +1,123 @@
+cmake_minimum_required(VERSION 3.22)
+
+# 唯一版本号来源，与 vcpkg.json 的 version 保持一致
+project(SnapLite VERSION 1.0.0 LANGUAGES C CXX RC)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# 按 PROJECT.md 第 10.1 节设置编译与链接选项。
+# 原方案面向 MSVC；本项目在 WSL 用 MinGW-w64 交叉编译，
+# 因此把 /MT、/O1 /GL、/LTCG /OPT:REF /OPT:ICF 等翻译成等价的 GCC 选项。
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
+    add_compile_options(/O1 /GL /Gy /W4 /permissive- /utf-8)
+    add_link_options(/LTCG /OPT:REF /OPT:ICF)
+else()
+    add_compile_options(-Os -fdata-sections -ffunction-sections -Wall -Wextra)
+    add_link_options(-Wl,--gc-sections -Wl,--strip-all)
+endif()
+
+add_compile_definitions(UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+
+# version.h 由 project(... VERSION) 生成，.rc / 关于窗口 / 文档共用这一处版本号
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/res/version.h.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/version.h"
+    @ONLY
+)
+
+# windres 的工作目录是构建目录，图标和 manifest 复制到那里以便 .rc 引用
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/res/app.ico"
+    "${CMAKE_CURRENT_BINARY_DIR}/app.ico"
+    COPYONLY
+)
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/res/app.manifest"
+    "${CMAKE_CURRENT_BINARY_DIR}/app.manifest"
+    COPYONLY
+)
+
+find_package(Threads REQUIRED)
+find_package(Tesseract CONFIG REQUIRED)
+find_package(ZXing CONFIG REQUIRED)
+find_package(nlohmann_json CONFIG REQUIRED)
+find_package(doctest CONFIG REQUIRED)
+
+# 基础模块源码：主程序与单元测试共用，保证测试覆盖实际交付的代码
+set(SNAPLITE_CORE_SOURCES
+    src/settings/Settings.cpp
+    src/settings/Migration.cpp
+    src/util/Logger.cpp
+    src/util/Paths.cpp
+    src/util/Strings.cpp
+    src/app/HotkeyDef.cpp
+)
+
+add_executable(SnapLite WIN32
+    src/main.cpp
+    src/app/App.cpp
+    src/app/TrayIcon.cpp
+    src/app/HotkeyService.cpp
+    src/app/InstanceGuard.cpp
+    src/app/AutoStart.cpp
+    src/selftest.cpp
+    src/res/SnapLite.rc
+    ${SNAPLITE_CORE_SOURCES}
+)
+
+set_target_properties(SnapLite PROPERTIES OUTPUT_NAME "SnapLite_v${PROJECT_VERSION}")
+
+# -municode 让启动代码调用 wWinMain 而不是 WinMain；测试 exe 使用 main，不加此项
+if(NOT MSVC)
+    target_link_options(SnapLite PRIVATE -municode)
+endif()
+
+target_include_directories(SnapLite PRIVATE
+    "${CMAKE_CURRENT_BINARY_DIR}/generated"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+
+target_link_libraries(SnapLite PRIVATE
+    Tesseract::libtesseract
+    ZXing::ZXing
+    nlohmann_json::nlohmann_json
+    d2d1
+    dwrite
+    windowscodecs
+    winhttp
+    comctl32
+    shcore
+    dwmapi
+    shell32
+    ole32
+    uuid
+    dbghelp
+)
+
+# 单元测试：同样静态链接，通过 WSL 互操作运行
+add_executable(SnapLite_tests
+    test/test_main.cpp
+    test/test_settings.cpp
+    test/test_hotkey.cpp
+    test/test_autostart.cpp
+    test/test_migration.cpp
+    src/app/AutoStart.cpp
+    ${SNAPLITE_CORE_SOURCES}
+)
+
+target_include_directories(SnapLite_tests PRIVATE
+    "${CMAKE_CURRENT_BINARY_DIR}/generated"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+
+target_link_libraries(SnapLite_tests PRIVATE
+    doctest::doctest
+    nlohmann_json::nlohmann_json
+    shell32
+    ole32
+    advapi32
+)

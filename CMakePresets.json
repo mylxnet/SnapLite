@@ -1,0 +1,33 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 22,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "mingw-release",
+      "displayName": "MinGW-w64 Release（vcpkg 静态链接）",
+      "generator": "Ninja",
+      "binaryDir": "$env{HOME}/build/quickocr",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_TOOLCHAIN_FILE": "/opt/vcpkg/scripts/buildsystems/vcpkg.cmake",
+        "VCPKG_CHAINLOAD_TOOLCHAIN_FILE": "${sourceDir}/cmake/mingw-w64.cmake",
+        "VCPKG_TARGET_TRIPLET": "x64-mingw-static",
+        "VCPKG_INSTALLED_DIR": "$env{HOME}/build/quickocr/vcpkg_installed"
+      },
+      "environment": {
+        "VCPKG_ROOT": "/opt/vcpkg",
+        "VCPKG_OVERLAY_PORTS": "$env{HOME}/build/quickocr/overlays"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "mingw-release",
+      "configurePreset": "mingw-release"
+    }
+  ]
+}
