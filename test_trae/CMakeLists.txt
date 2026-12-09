@@ -36,9 +36,6 @@ find_package(doctest CONFIG REQUIRED)
 set(CORE_SOURCES
     "${MAIN_SOURCE_DIR}/src/settings/Settings.cpp"
     "${MAIN_SOURCE_DIR}/src/settings/Migration.cpp"
-    "${MAIN_SOURCE_DIR}/src/util/Logger.cpp"
-    "${MAIN_SOURCE_DIR}/src/util/Paths.cpp"
-    "${MAIN_SOURCE_DIR}/src/util/Strings.cpp"
     "${MAIN_SOURCE_DIR}/src/app/HotkeyDef.cpp"
     "${MAIN_SOURCE_DIR}/src/app/HotkeyService.cpp"
     "${MAIN_SOURCE_DIR}/src/app/AutoStart.cpp"
@@ -47,9 +44,11 @@ set(CORE_SOURCES
     "${MAIN_SOURCE_DIR}/src/app/App.cpp"
 )
 
-# 阶段 2a 新增 —— 自动发现 capture/ 和 ui/ 下已存在的 .cpp（编码 Agent 写完一个加一个）
+# 自动发现 util/、capture/、ui/、annotate/ 下的全部 .cpp
+file(GLOB UTIL_SOURCES    CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/util/*.cpp")
 file(GLOB CAPTURE_SOURCES CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/capture/*.cpp")
-file(GLOB UI_SOURCES       CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/ui/*.cpp")
+file(GLOB UI_SOURCES      CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/ui/*.cpp")
+file(GLOB ANNOTATE_SOURCES CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/annotate/*.cpp")
 
 # 工具链文件：直接 include mingw-w64.cmake 的内容（由 preset 引用时生效）
 # 测试文件：自动发现 test_trae_*.cpp（阶段 0/1/2a 全部一起编译）
@@ -59,8 +58,10 @@ add_executable(SnapLite_trae_tests
     test_main.cpp
     ${TEST_FILES}
     ${CORE_SOURCES}
+    ${UTIL_SOURCES}
     ${CAPTURE_SOURCES}
     ${UI_SOURCES}
+    ${ANNOTATE_SOURCES}
 )
 
 target_include_directories(SnapLite_trae_tests PRIVATE

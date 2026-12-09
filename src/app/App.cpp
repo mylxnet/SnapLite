@@ -179,8 +179,11 @@ void App::StartCapture()
 
     switch (outcome.result)
     {
-    case capture::CaptureSession::Result::Confirmed:
-        tray_.ShowBalloon(L"SnapLite", L"已选择 " + ui::SizeLabelText(outcome.selection));
+    case capture::CaptureSession::Result::Copied:
+        tray_.ShowBalloon(L"SnapLite", L"已复制到剪贴板（" + ui::SizeLabelText(outcome.selection) + L"）");
+        break;
+    case capture::CaptureSession::Result::Saved:
+        tray_.ShowBalloon(L"SnapLite", L"已保存：" + outcome.savedPath);
         break;
     case capture::CaptureSession::Result::Failed:
         tray_.ShowBalloon(L"SnapLite", L"截图失败");

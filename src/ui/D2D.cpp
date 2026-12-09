@@ -136,9 +136,37 @@ void D2DContext::DestroyTarget()
     height_ = 0;
 }
 
+ID2D1StrokeStyle* D2DContext::StrokeStyle(D2D1_CAP_STYLE cap, D2D1_LINE_JOIN join)
+{
+    const auto key = std::make_pair(static_cast<int>(cap), static_cast<int>(join));
+    auto it = strokes_.find(key);
+    if (it != strokes_.end())
+        return it->second;
+
+    if (!factory_)
+        return nullptr;
+
+    ID2D1StrokeStyle* style = nullptr;
+    D2D1_STROKE_STYLE_PROPERTIES props{};
+    props.startCap = cap;
+    props.endCap = cap;
+    props.dashCap = cap;
+    props.lineJoin = join;
+    props.miterLimit = 10.0f;
+    props.dashStyle = D2D1_DASH_STYLE_SOLID;
+    props.dashOffset = 0.0f;
+    if (FAILED(factory_->CreateStrokeStyle(props, nullptr, 0, &style)) || !style)
+        return nullptr;
+    strokes_[key] = style;
+    return style;
+}
+
 void D2DContext::Destroy()
 {
     DestroyTarget();
+    for (auto& item : strokes_)
+        item.second->Release();
+    strokes_.clear();
     for (auto& item : formats_)
         item.second->Release();
     formats_.clear();

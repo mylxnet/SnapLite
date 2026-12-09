@@ -2,19 +2,36 @@
 
 #include <windows.h>
 
+#include <string>
+
 #include "capture/Geometry.h"
 #include "capture/Monitor.h"
 #include "capture/ScreenShot.h"
+#include "util/Clipboard.h"
+#include "util/SaveDialog.h"
 
 namespace snaplite::capture {
 
 class CaptureSession {
 public:
-    enum class Result { Cancelled, Confirmed, Failed };
-    struct Outcome { Result result; Rect selection; };     // selection 为截图坐标
-    // 阻塞运行模态消息循环直到会话结束；source / monitors 可注入
-    static Outcome Run(HINSTANCE inst, IScreenSource& source, IMonitorProvider* monitors = nullptr);   // 可为 nullptr = 使用系统显示器
-    static bool IsRunning();                               // 串行锁：运行中再次调用 Run 直接返回 Failed
+    // Confirmed 是 2a 的结果（Enter 确认）；2b 起 Enter 改为复制，不再出现，保留枚举值兼容
+    enum class Result { Cancelled, Confirmed, Failed, Copied, Saved };
+    struct Outcome {                                     // selection 为截图坐标
+        Result result;
+        Rect selection;
+        std::wstring savedPath;                          // Saved 时的完整路径
+        std::wstring error;                              // Failed 的原因
+    };
+    struct Services {                                    // 全部可为 nullptr = 系统实现
+        util::IClipboard* clipboard = nullptr;
+        util::ISaveDialog* saveDialog = nullptr;
+    };
+    // 阻塞运行模态消息循环直到会话结束；source / monitors / services 可注入，省略即用系统实现。
+    // 接口原文是 Run(inst, source, monitors = nullptr, services = {})；Services 带默认成员初始值，
+    // GCC 不允许在类内部把它用作默认实参，因此拆成两个重载，可用的调用形式不变。
+    static Outcome Run(HINSTANCE inst, IScreenSource& source, IMonitorProvider* monitors = nullptr);
+    static Outcome Run(HINSTANCE inst, IScreenSource& source, IMonitorProvider* monitors, Services services);
+    static bool IsRunning();                             // 串行锁：运行中再次调用 Run 直接返回 Failed
 };
 
 } // namespace snaplite::capture

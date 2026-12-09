@@ -28,6 +28,7 @@ public:
     void Destroy();        // 释放全部资源
 
     ID2D1HwndRenderTarget* Target() const { return target_; }
+    ID2D1Factory* Factory() const { return factory_; }
     IDWriteFactory* WriteFactory() const { return writeFactory_; }
 
     // 画刷缓存（属于渲染目标，目标重建后自动重建）
@@ -35,6 +36,9 @@ public:
 
     // 文本格式缓存（字体族 + 字号 px，不换行）
     IDWriteTextFormat* TextFormat(const wchar_t* family, float sizePx);
+
+    // 线型缓存（端点 + 连接方式；工厂级资源，与渲染目标无关）
+    ID2D1StrokeStyle* StrokeStyle(D2D1_CAP_STYLE cap, D2D1_LINE_JOIN join);
 
     // 用截图数据创建位图；返回的指针由调用方 Release，目标重建后需要重新创建
     ID2D1Bitmap* CreateBitmap(const capture::Image& image);
@@ -58,6 +62,7 @@ private:
     ID2D1HwndRenderTarget* target_ = nullptr;
     std::map<UINT32, ID2D1SolidColorBrush*> brushes_;
     std::map<std::pair<std::wstring, float>, IDWriteTextFormat*> formats_;
+    std::map<std::pair<int, int>, ID2D1StrokeStyle*> strokes_;
 };
 
 } // namespace snaplite::ui

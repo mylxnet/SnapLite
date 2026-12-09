@@ -1,0 +1,221 @@
+// IFileSaveDialog 自 Vista 起提供；MinGW 头文件默认的系统版本偏低，需先声明再包含 windows.h
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0601
+#endif
+
+#include "util/SaveDialog.h"
+
+#include <shobjidl.h>
+
+#include <cstdio>
+
+#include "util/Logger.h"
+
+namespace snaplite::util {
+namespace {
+
+// 不依赖 libuuid 里的符号：数值取自 shobjidl.h 的 DEFINE_GUID
+constexpr GUID kClsidFileSaveDialog = {0xc0b4e2f3, 0xba21, 0x4773, {0x8d, 0xba, 0x33, 0x5e, 0xc9, 0x46, 0xeb, 0x8b}};
+constexpr IID kIidFileSaveDialog = {0x84bccd23, 0x5fde, 0x4cdb, {0xae, 0xa4, 0xaf, 0x64, 0xb8, 0x3d, 0x78, 0xab}};
+
+// SnapLite 另存为对话框专用的固定 GUID；与系统或其他程序的对话框互不共享记忆，
+// 并且每次显示前都 ClearClientData()，因此不会记住上次的目录
+constexpr GUID kClientGuid = {0x6f1c4a72, 0x3d5e, 0x4b08, {0x9a, 0x27, 0x51, 0xe0, 0xc3, 0x74, 0x88, 0x19}};
+
+// 空白字符：ASCII 空白、不间断空格、全角空格（不用 iswspace：MinGW 的 C 区域设置下结果不可靠）
+bool IsSpace(wchar_t c)
+{
+    switch (c)
+    {
+    case L' ':
+    case L'\t':
+    case L'\n':
+    case L'\v':
+    case L'\f':
+    case L'\r':
+    case 0x00A0:
+    case 0x3000:
+        return true;
+    default:
+        return false;
+    }
+}
+
+class SaveDialogImpl : public ISaveDialog
+{
+public:
+    bool Show(HWND owner, const std::wstring& defaultName, std::wstring& path, ImageFormat& fmt) override
+    {
+        IFileSaveDialog* dialog = nullptr;
+        HRESULT hr = CoCreateInstance(kClsidFileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, kIidFileSaveDialog,
+                                      reinterpret_cast<void**>(&dialog));
+        if (FAILED(hr) || !dialog)
+        {
+            log::ErrorW(L"创建另存为对话框失败，错误码 " + Hex(hr));
+            failed_ = true;
+            return false;
+        }
+
+        bool ok = false;
+        failed_ = false;
+        // 每一步单独检查并记录，出错时能知道是哪一步
+        hr = dialog->SetOptions(FOS_STRICTFILETYPES | FOS_OVERWRITEPROMPT | FOS_NOCHANGEDIR | FOS_FORCEFILESYSTEM);
+        if (FAILED(hr)) log::WarnW(L"SetOptions 失败 " + Hex(hr));
+        // 不记忆上次目录：SetClientGuid / ClearClientData 失败（如从未保存过）只记警告，不中断
+        HRESULT h2 = dialog->SetClientGuid(kClientGuid);
+        if (FAILED(h2)) log::WarnW(L"SetClientGuid 失败 " + Hex(h2));
+        else { h2 = dialog->ClearClientData(); if (FAILED(h2)) log::WarnW(L"ClearClientData 失败（可忽略） " + Hex(h2)); }
+        hr = S_OK;
+
+        // 文件类型：PNG / JPG（显示为「JPG」，规格同时接受 .jpg 和 .jpeg）
+        static const COMDLG_FILTERSPEC types[] = {
+            {L"PNG 图片", L"*.png"},
+            {L"JPG 图片", L"*.jpg;*.jpeg"},
+        };
+        hr = dialog->SetFileTypes(2, types);
+        if (FAILED(hr)) log::ErrorW(L"SetFileTypes 失败 " + Hex(hr));
+
+        // 默认保存为 PNG（默认文件名的扩展名也是 .png）
+        if (SUCCEEDED(hr))
+        {
+            hr = dialog->SetFileTypeIndex(1);
+            if (FAILED(hr)) log::ErrorW(L"SetFileTypeIndex 失败 " + Hex(hr));
+        }
+        if (SUCCEEDED(hr))
+        {
+            hr = dialog->SetFileName(defaultName.c_str());
+            if (FAILED(hr)) log::ErrorW(L"SetFileName 失败 " + Hex(hr));
+        }
+
+        if (SUCCEEDED(hr))
+        {
+            hr = dialog->Show(owner);
+            if (FAILED(hr) && hr != HRESULT_FROM_WIN32(ERROR_CANCELLED)) log::ErrorW(L"Show 失败 " + Hex(hr));
+        }
+        if (SUCCEEDED(hr))
+        {
+            IShellItem* result = nullptr;
+            hr = dialog->GetResult(&result);
+            if (SUCCEEDED(hr))
+            {
+                PWSTR name = nullptr;
+                hr = result->GetDisplayName(SIGDN_FILESYSPATH, &name);
+                if (SUCCEEDED(hr))
+                {
+                    path = name;
+                    CoTaskMemFree(name);
+                }
+                result->Release();
+            }
+        }
+        if (SUCCEEDED(hr))
+        {
+            UINT chosen = 0;
+            hr = dialog->GetFileTypeIndex(&chosen);
+            if (SUCCEEDED(hr))
+            {
+                // 文件内容必须与扩展名一致：扩展名可识别时以扩展名为准，否则按所选类型
+                fmt = chosen == 2 ? ImageFormat::Jpeg : ImageFormat::Png;
+                ImageFormat byExtension;
+                if (FormatFromPath(path, byExtension))
+                    fmt = byExtension;
+                ok = true;
+            }
+        }
+
+        if (!ok && hr != HRESULT_FROM_WIN32(ERROR_CANCELLED))
+        {
+            failed_ = true;
+            log::ErrorW(L"另存为对话框失败，错误码 " + Hex(hr));
+        }
+        dialog->Release();
+        return ok;
+    }
+
+    bool LastFailed() const override { return failed_; }
+
+private:
+    bool failed_ = false;
+    static std::wstring Hex(HRESULT hr)
+    {
+        wchar_t buf[16]{};
+        std::swprintf(buf, 16, L"0x%08lX", static_cast<unsigned long>(hr));
+        return buf;
+    }
+};
+
+} // namespace
+
+std::wstring DefaultSaveName(const SYSTEMTIME& t)
+{
+    wchar_t buf[64]{};
+    std::swprintf(buf, 64, L"SnapLite_%04d%02d%02d_%02d%02d%02d.png",
+                  t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    return buf;
+}
+
+bool IsValidFileName(const std::wstring& name)
+{
+    if (name.empty())
+        return false;
+
+    for (wchar_t c : name)
+    {
+        // 控制字符
+        if (c < 0x20 || c == 0x7F)
+            return false;
+        // \ / : * ? " < > |
+        switch (c)
+        {
+        case L'\\':
+        case L'/':
+        case L':':
+        case L'*':
+        case L'?':
+        case L'"':
+        case L'<':
+        case L'>':
+        case L'|':
+            return false;
+        default:
+            break;
+        }
+    }
+
+    // 空白名、只有扩展名（如 ".png"）：第一个点之前没有非空白字符
+    const size_t dot = name.find(L'.');
+    const size_t stemEnd = dot == std::wstring::npos ? name.size() : dot;
+    bool hasStem = false;
+    for (size_t i = 0; i < stemEnd; ++i)
+    {
+        if (!IsSpace(name[i]))
+        {
+            hasStem = true;
+            break;
+        }
+    }
+    if (!hasStem)
+        return false;
+
+    // 保留名：不区分大小写；带扩展名时也按第一个点之前的部分判断（如 CON.png）
+    static const wchar_t* const reserved[] = {
+        L"CON", L"PRN", L"AUX", L"NUL",
+        L"COM1", L"COM2", L"COM3", L"COM4", L"COM5", L"COM6", L"COM7", L"COM8", L"COM9",
+        L"LPT1", L"LPT2", L"LPT3", L"LPT4", L"LPT5", L"LPT6", L"LPT7", L"LPT8", L"LPT9",
+    };
+    const std::wstring stem = name.substr(0, stemEnd);
+    for (const wchar_t* name2 : reserved)
+    {
+        if (_wcsicmp(stem.c_str(), name2) == 0)
+            return false;
+    }
+    return true;
+}
+
+ISaveDialog& SystemSaveDialog()
+{
+    static SaveDialogImpl instance;
+    return instance;
+}
+
+} // namespace snaplite::util

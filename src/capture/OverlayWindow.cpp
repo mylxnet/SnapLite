@@ -5,7 +5,9 @@
 #include <cmath>
 #include <cwchar>
 
+#include "annotate/Exporter.h"
 #include "ui/OverlayLayout.h"
+#include "util/ImageCodec.h"
 #include "util/Logger.h"
 
 namespace snaplite::capture {
@@ -22,6 +24,38 @@ const D2D1_COLOR_F kPanelBg{20.0f / 255.0f, 22.0f / 255.0f, 28.0f / 255.0f, 0.8f
 
 // 未开始框选时的顶部提示（文案与 demo 一致，中间为全角空格）
 constexpr const wchar_t* kHintText = L"拖拽框选截图区域\u3000ESC 取消";
+// 复制失败时的顶部提示（显示 3 秒）
+constexpr const wchar_t* kCopyFailText = L"剪贴板被占用，复制失败，可以改用保存";
+constexpr const wchar_t* kSaveFailText = L"无法打开保存对话框，请查看日志";
+
+constexpr UINT_PTR kTooltipTimer = 1;   // 悬停 400 ms 后显示提示
+constexpr UINT_PTR kCopyHintTimer = 2;   // 复制失败提示显示 3 秒
+
+// 遮罩顶部居中的深色提示条
+void DrawTopHint(ui::D2DContext& d2d, ID2D1HwndRenderTarget* target, const wchar_t* text, double scale, int screenW)
+{
+    IDWriteTextFormat* format = d2d.TextFormat(L"Microsoft YaHei UI", static_cast<float>(13.0 * scale));
+    Size textSize{};
+    if (!format || !ui::D2DContext::MeasureText(d2d.WriteFactory(), format, text, textSize))
+        return;
+
+    const float padX = static_cast<float>(14.0 * scale);
+    const float padY = static_cast<float>(6.0 * scale);
+    const float w = static_cast<float>(textSize.w) + padX * 2.0f;
+    const float h = static_cast<float>(textSize.h) + padY * 2.0f;
+    const float x = (static_cast<float>(screenW) - w) / 2.0f;
+    const float y = static_cast<float>(14.0 * scale);
+    const D2D1_RECT_F box{x, y, x + w, y + h};
+    if (ID2D1SolidColorBrush* bg = d2d.Brush(kPanelBg))
+        target->FillRoundedRectangle(D2D1_ROUNDED_RECT{box, 4.0f, 4.0f}, bg);
+    if (ID2D1SolidColorBrush* fg = d2d.Brush(kWhite))
+    {
+        target->DrawTextW(text, static_cast<UINT32>(wcslen(text)), format,
+                          D2D1_RECT_F{x + padX, y + padY, x + padX + static_cast<float>(textSize.w),
+                                      y + padY + static_cast<float>(textSize.h)},
+                          fg, D2D1_DRAW_TEXT_OPTIONS_NONE);
+    }
+}
 
 D2D1_RECT_F ToRectF(Rect r)
 {
@@ -70,13 +104,17 @@ const wchar_t* CursorFor(Handle h)
 } // namespace
 
 OverlayWindow::OverlayWindow(HINSTANCE instance, Image shot, const VirtualScreen& vs,
-                             std::vector<MonitorDesc> monitors)
+                             std::vector<MonitorDesc> monitors,
+                             util::IClipboard* clipboard, util::ISaveDialog* saveDialog)
     : instance_(instance),
       shot_(std::move(shot)),
       virtualRect_(vs.bounds),
       screen_(Rect{0, 0, vs.bounds.w, vs.bounds.h}),
       monitors_(std::move(monitors)),
-      selection_(Rect{0, 0, vs.bounds.w, vs.bounds.h})
+      selection_(Rect{0, 0, vs.bounds.w, vs.bounds.h}),
+      clipboard_(clipboard),
+      saveDialog_(saveDialog),
+      tools_(ui::DefaultToolbar())
 {
 }
 
@@ -206,7 +244,13 @@ void OverlayWindow::Shutdown()
         UnregisterClassW(kWindowClass, instance_);
         classRegistered_ = false;
     }
+    KillTimer(hwnd_, kTooltipTimer);
+    KillTimer(hwnd_, kCopyHintTimer);
     currentCursor_ = nullptr;
+    hoverTool_ = -1;
+    toolbarPressed_ = false;
+    tooltipVisible_ = false;
+    copyHintVisible_ = false;
 }
 
 void OverlayWindow::Finish(EndReason reason)
@@ -235,10 +279,18 @@ void OverlayWindow::OnMouseDown(Point p, bool doubleClick)
 {
     lastMouse_ = p;
 
-    // 双击选区内 → 确认
+    // 鼠标在工具栏上：不影响选区（分隔线、内边距同样不把按下传给选区）
+    int tool = -1;
+    if (ToolbarShown() && PointOnToolbar(p, &tool))
+    {
+        toolbarPressed_ = true;
+        return;
+    }
+
+    // 双击选区内 → 复制
     if (doubleClick && selection_.Mode() == SelMode::Adjust && selection_.Current().Contains(p))
     {
-        Finish(EndReason::Confirmed);
+        DoCopy();
         return;
     }
 
@@ -250,6 +302,19 @@ void OverlayWindow::OnMouseDown(Point p, bool doubleClick)
 void OverlayWindow::OnMouseUp(Point p)
 {
     lastMouse_ = p;
+
+    // 在工具栏上按下后松开：同一个按钮内松开才触发
+    if (toolbarPressed_)
+    {
+        toolbarPressed_ = false;
+        int tool = -1;
+        if (ToolbarShown() && PointOnToolbar(p, &tool) && tool >= 0)
+            TriggerTool(tool);
+        if (!ended_)
+            SetHover(ToolbarShown() && PointOnToolbar(p, &tool) ? tool : -1);
+        return;
+    }
+
     selection_.OnMouseUp(p);
     if (GetCapture() == hwnd_)
         ReleaseCapture();
@@ -259,6 +324,18 @@ void OverlayWindow::OnMouseUp(Point p)
 void OverlayWindow::OnMouseMove(Point p)
 {
     lastMouse_ = p;
+
+    // 鼠标在工具栏上：光标为箭头，不参与选区操作
+    int tool = -1;
+    const bool onToolbar = ToolbarShown() && PointOnToolbar(p, &tool);
+    if (toolbarPressed_ || onToolbar)
+    {
+        SetHover(onToolbar ? tool : -1);
+        UpdateCursor(p);
+        return;
+    }
+    SetHover(-1);
+
     selection_.OnMouseMove(p);
     UpdateCursor(p);
     RequestPaint();
@@ -267,6 +344,19 @@ void OverlayWindow::OnMouseMove(Point p)
 void OverlayWindow::UpdateCursor(Point p)
 {
     HCURSOR cursor = nullptr;
+    if (toolbarPressed_ || PointOnToolbar(p, nullptr))
+    {
+        // 鼠标在工具栏上（或在工具栏上按住未松开）：箭头
+        cursor = LoadCursorW(nullptr, IDC_ARROW);
+        if (cursor && cursor != currentCursor_)
+        {
+            currentCursor_ = cursor;
+            if (hwnd_)
+                SetCursor(cursor);
+        }
+        return;
+    }
+
     switch (selection_.Mode())
     {
     case SelMode::Idle:
@@ -296,17 +386,188 @@ void OverlayWindow::UpdateCursor(Point p)
     }
 }
 
+// ============ 工具栏 ============
+
+bool OverlayWindow::ToolbarShown() const
+{
+    // 拖动（Move / Resize）过程中隐藏，松开后重新定位
+    return selection_.Mode() == SelMode::Adjust && !selection_.Current().Empty();
+}
+
+ui::ToolbarMetrics OverlayWindow::ToolbarMetricsFor(Rect sel) const
+{
+    return ui::ScaleMetrics(MonitorForRect(monitors_, sel) ? MonitorForRect(monitors_, sel)->dpi : 96u);
+}
+
+ui::ToolbarLayout OverlayWindow::ToolbarLayoutFor(Rect sel, const ui::ToolbarMetrics& metrics) const
+{
+    const MonitorDesc* monitor = MonitorForRect(monitors_, sel);
+    const Rect work = monitor ? monitor->work : screen_;
+    return ui::PlaceToolbar(sel, ui::ToolbarSize(tools_, metrics), work);
+}
+
+bool OverlayWindow::PointOnToolbar(Point p, int* index) const
+{
+    if (index)
+        *index = -1;
+    if (!ToolbarShown())
+        return false;
+    const Rect sel = selection_.Current();
+    const ui::ToolbarMetrics metrics = ToolbarMetricsFor(sel);
+    const ui::ToolbarLayout layout = ToolbarLayoutFor(sel, metrics);
+    if (!layout.rect.Contains(p))
+        return false;
+    if (index)
+        *index = ui::ToolbarHitTest(layout, tools_, metrics, p);
+    return true;
+}
+
+void OverlayWindow::SetHover(int index)
+{
+    if (hoverTool_ == index)
+        return;
+
+    hoverTool_ = index;
+    tooltipVisible_ = false;
+    if (hwnd_)
+    {
+        KillTimer(hwnd_, kTooltipTimer);
+        if (index >= 0)
+            SetTimer(hwnd_, kTooltipTimer, 400, nullptr);
+    }
+    RequestPaint();
+}
+
+void OverlayWindow::TriggerTool(int index)
+{
+    if (index < 0 || index >= static_cast<int>(tools_.size()))
+        return;
+    const ui::ToolItem& item = tools_[static_cast<size_t>(index)];
+    if (!item.enabled)
+        return;   // 撤销 / 识别 / 二维码在 2b 置灰
+
+    switch (item.id)
+    {
+    case ui::ToolId::Save:
+        DoSave();
+        break;
+    case ui::ToolId::Cancel:
+        Finish(EndReason::Cancelled);
+        break;
+    case ui::ToolId::Copy:
+        DoCopy();
+        break;
+    default:
+        break;   // 标注工具在 2b 只显示，不进入绘制（阶段 3 接入）
+    }
+}
+
+void OverlayWindow::DoCopy()
+{
+    if (selection_.Mode() != SelMode::Adjust)
+        return;
+
+    const Rect sel = selection_.Current();
+    const Image img = annotate::ComposeSelection(shot_, sel);
+    util::IClipboard& clipboard = clipboard_ ? *clipboard_ : util::SystemClipboard();
+
+    std::wstring error;
+    if (util::SetImage(clipboard, hwnd_, img, {}, &error))
+    {
+        log::InfoW(L"已复制到剪贴板：" + ui::SizeLabelText(sel));
+        Finish(EndReason::Copied);
+        return;
+    }
+
+    // 失败：不退出，在遮罩顶部提示 3 秒
+    log::WarnW(L"复制到剪贴板失败：" + error);
+    hintText_ = kCopyFailText;
+    copyHintVisible_ = true;
+    if (hwnd_)
+        SetTimer(hwnd_, kCopyHintTimer, 3000, nullptr);
+    RequestPaint();
+}
+
+void OverlayWindow::DoSave()
+{
+    if (selection_.Mode() != SelMode::Adjust)
+        return;
+
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+
+    std::wstring path;
+    util::ImageFormat format = util::ImageFormat::Png;
+    util::ISaveDialog& dialog = saveDialog_ ? *saveDialog_ : util::SystemSaveDialog();
+    // 对话框期间取消遮罩置顶，避免对话框被挡在后面；关闭后恢复
+    SetWindowPos(hwnd_, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    const bool chosen = dialog.Show(hwnd_, util::DefaultSaveName(now), path, format);
+    SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    SetForegroundWindow(hwnd_);
+    if (!chosen)
+    {
+        if (dialog.LastFailed())
+        {
+            // 打不开：顶部提示 3 秒，不再毫无反应
+            hintText_ = kSaveFailText;
+            copyHintVisible_ = true;
+            if (hwnd_)
+                SetTimer(hwnd_, kCopyHintTimer, 3000, nullptr);
+            RequestPaint();
+        }
+        return;   // 用户取消：回到工具栏
+    }
+
+    const Rect sel = selection_.Current();
+    const Image img = annotate::ComposeSelection(shot_, sel);
+    std::wstring error;
+    if (util::SaveImageFile(img, format, path, &error))
+    {
+        savedPath_ = path;
+        log::InfoW(L"已保存：" + path);
+        Finish(EndReason::Saved);
+        return;
+    }
+
+    // 保存失败：弹出错误提示，回到工具栏
+    log::ErrorW(L"保存截图失败：" + error);
+    MessageBoxW(hwnd_, (L"保存失败：" + error).c_str(), L"SnapLite", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+}
+
+void OverlayWindow::OnTimer(UINT_PTR id)
+{
+    if (id == kTooltipTimer)
+    {
+        KillTimer(hwnd_, kTooltipTimer);
+        if (hoverTool_ >= 0 && ToolbarShown())
+        {
+            tooltipVisible_ = true;
+            RequestPaint();
+        }
+    }
+    else if (id == kCopyHintTimer)
+    {
+        KillTimer(hwnd_, kCopyHintTimer);
+        copyHintVisible_ = false;
+        RequestPaint();
+    }
+}
+
 // ============ 绘制 ============
 
 void OverlayWindow::RequestPaint()
 {
     // 只在画面状态变化时才请求重绘；拖动中的多次请求由系统合并
     const Rect now = selection_.Current();
-    if (selection_.Mode() == drawnMode_ && Same(now, drawnRect_))
+    if (selection_.Mode() == drawnMode_ && Same(now, drawnRect_) &&
+        hoverTool_ == drawnHover_ && tooltipVisible_ == drawnTooltip_ && copyHintVisible_ == drawnHint_)
         return;
 
     drawnMode_ = selection_.Mode();
     drawnRect_ = now;
+    drawnHover_ = hoverTool_;
+    drawnTooltip_ = tooltipVisible_;
+    drawnHint_ = copyHintVisible_;
     if (hwnd_)
         InvalidateRect(hwnd_, nullptr, FALSE);
 }
@@ -453,34 +714,34 @@ void OverlayWindow::Draw(ID2D1HwndRenderTarget* target)
         }
     }
 
-    // 6. 未开始框选：顶部居中提示
-    if (selection_.Mode() == SelMode::Idle)
+    // 6. 工具栏：Adjust 状态显示；尺寸和位置按选区所在显示器计算
+    if (ToolbarShown())
     {
-        const Point center{screen_.w / 2, 0};
-        const double scale = ScaleFor(Rect{center.x, center.y, 1, 1});
-        IDWriteTextFormat* format = d2d_.TextFormat(L"Microsoft YaHei UI",
-                                                    static_cast<float>(13.0 * scale));
-        Size textSize{};
-        if (format && ui::D2DContext::MeasureText(d2d_.WriteFactory(), format, kHintText, textSize))
+        const MonitorDesc* monitor = MonitorForRect(monitors_, sel);
+        const ui::ToolbarMetrics metrics = ToolbarMetricsFor(sel);
+        const ui::ToolbarLayout layout = ToolbarLayoutFor(sel, metrics);
+        const double scale = ScaleFor(sel);
+
+        // 圆角、斜线和图标需要抗锯齿
+        target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        toolbarView_.Draw(d2d_, target, tools_, metrics, layout.rect, scale, hoverTool_);
+
+        // 悬停提示：整条标签限制在所在显示器内
+        if (tooltipVisible_ && hoverTool_ >= 0 && hoverTool_ < static_cast<int>(tools_.size()))
         {
-            const float padX = static_cast<float>(14.0 * scale);
-            const float padY = static_cast<float>(6.0 * scale);
-            const float w = static_cast<float>(textSize.w) + padX * 2.0f;
-            const float h = static_cast<float>(textSize.h) + padY * 2.0f;
-            const float x = (static_cast<float>(screen_.w) - w) / 2.0f;
-            const float y = static_cast<float>(14.0 * scale);
-            const D2D1_RECT_F box{x, y, x + w, y + h};
-            if (ID2D1SolidColorBrush* bg = d2d_.Brush(kPanelBg))
-                target->FillRoundedRectangle(D2D1_ROUNDED_RECT{box, 4.0f, 4.0f}, bg);
-            if (ID2D1SolidColorBrush* fg = d2d_.Brush(kWhite))
-            {
-                target->DrawTextW(kHintText, static_cast<UINT32>(wcslen(kHintText)), format,
-                                  D2D1_RECT_F{x + padX, y + padY, x + padX + static_cast<float>(textSize.w),
-                                              y + padY + static_cast<float>(textSize.h)},
-                                  fg, D2D1_DRAW_TEXT_OPTIONS_NONE);
-            }
+            toolbarView_.DrawTooltip(d2d_, target, tools_[static_cast<size_t>(hoverTool_)].tooltip, tools_,
+                                     metrics, layout.rect, hoverTool_, scale,
+                                     monitor ? monitor->bounds : screen_);
         }
+        target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
     }
+
+    // 7. 提示条：未开始框选时的操作提示；复制失败的提示（3 秒）
+    const Point center{screen_.w / 2, 0};
+    if (selection_.Mode() == SelMode::Idle)
+        DrawTopHint(d2d_, target, kHintText, ScaleFor(Rect{center.x, center.y, 1, 1}), screen_.w);
+    else if (copyHintVisible_)
+        DrawTopHint(d2d_, target, hintText_ ? hintText_ : kCopyFailText, ScaleFor(Rect{center.x, center.y, 1, 1}), screen_.w);
 }
 
 // ============ 窗口过程 ============
@@ -527,6 +788,10 @@ LRESULT OverlayWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         OnMouseDown(Point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}, false);
         return 0;
 
+    case WM_TIMER:
+        OnTimer(static_cast<UINT_PTR>(wp));
+        return 0;
+
     case WM_LBUTTONDBLCLK:
         OnMouseDown(Point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}, true);
         return 0;
@@ -556,9 +821,14 @@ LRESULT OverlayWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         {
             Finish(EndReason::Cancelled);
         }
-        else if (wp == VK_RETURN && selection_.HasSelection())
+        else if (selection_.Mode() == SelMode::Adjust)
         {
-            Finish(EndReason::Confirmed);
+            // Enter / Ctrl+C：复制；Ctrl+S：另存为。其余按键不响应
+            const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+            if (wp == VK_RETURN || (ctrl && wp == 'C'))
+                DoCopy();
+            else if (ctrl && wp == 'S')
+                DoSave();
         }
         return 0;
 

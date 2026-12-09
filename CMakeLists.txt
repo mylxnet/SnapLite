@@ -59,13 +59,19 @@ set(SNAPLITE_CORE_SOURCES
     src/capture/Image.cpp
     src/capture/Selection.cpp
     src/ui/OverlayLayout.cpp
+    src/ui/Toolbar.cpp
     src/capture/Monitor.cpp
     src/capture/ScreenShot.cpp
+    src/annotate/Exporter.cpp
+    src/util/ImageCodec.cpp
+    src/util/Clipboard.cpp
+    src/util/SaveDialog.cpp
 )
 
 # 阶段 2a：截图会话（遮罩窗口依赖 D2D / DWrite）
 set(SNAPLITE_CAPTURE_SOURCES
     src/ui/D2D.cpp
+    src/ui/ToolbarView.cpp
     src/capture/OverlayWindow.cpp
     src/capture/CaptureSession.cpp
 )
@@ -120,6 +126,7 @@ add_executable(SnapLite_tests
     test/test_autostart.cpp
     test/test_migration.cpp
     test/test_capture.cpp
+    test/test_stage2b.cpp
     src/app/AutoStart.cpp
     ${SNAPLITE_CORE_SOURCES}
     ${SNAPLITE_CAPTURE_SOURCES}
@@ -135,6 +142,7 @@ target_link_libraries(SnapLite_tests PRIVATE
     nlohmann_json::nlohmann_json
     d2d1
     dwrite
+    windowscodecs
     shell32
     ole32
     advapi32
