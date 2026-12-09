@@ -55,6 +55,19 @@ set(SNAPLITE_CORE_SOURCES
     src/util/Paths.cpp
     src/util/Strings.cpp
     src/app/HotkeyDef.cpp
+    src/capture/Geometry.cpp
+    src/capture/Image.cpp
+    src/capture/Selection.cpp
+    src/ui/OverlayLayout.cpp
+    src/capture/Monitor.cpp
+    src/capture/ScreenShot.cpp
+)
+
+# 阶段 2a：截图会话（遮罩窗口依赖 D2D / DWrite）
+set(SNAPLITE_CAPTURE_SOURCES
+    src/ui/D2D.cpp
+    src/capture/OverlayWindow.cpp
+    src/capture/CaptureSession.cpp
 )
 
 add_executable(SnapLite WIN32
@@ -67,6 +80,7 @@ add_executable(SnapLite WIN32
     src/selftest.cpp
     src/res/SnapLite.rc
     ${SNAPLITE_CORE_SOURCES}
+    ${SNAPLITE_CAPTURE_SOURCES}
 )
 
 set_target_properties(SnapLite PROPERTIES OUTPUT_NAME "SnapLite_v${PROJECT_VERSION}")
@@ -105,8 +119,10 @@ add_executable(SnapLite_tests
     test/test_hotkey.cpp
     test/test_autostart.cpp
     test/test_migration.cpp
+    test/test_capture.cpp
     src/app/AutoStart.cpp
     ${SNAPLITE_CORE_SOURCES}
+    ${SNAPLITE_CAPTURE_SOURCES}
 )
 
 target_include_directories(SnapLite_tests PRIVATE
@@ -117,6 +133,8 @@ target_include_directories(SnapLite_tests PRIVATE
 target_link_libraries(SnapLite_tests PRIVATE
     doctest::doctest
     nlohmann_json::nlohmann_json
+    d2d1
+    dwrite
     shell32
     ole32
     advapi32

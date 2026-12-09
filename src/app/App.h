@@ -20,6 +20,7 @@ public:
 
 private:
     LRESULT HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    void StartCapture();   // 热键 / 托盘「立即截图」：运行截图会话并按结果弹气泡
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     static UINT TaskbarCreatedMessage();
 

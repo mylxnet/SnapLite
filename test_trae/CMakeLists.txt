@@ -47,16 +47,20 @@ set(CORE_SOURCES
     "${MAIN_SOURCE_DIR}/src/app/App.cpp"
 )
 
+# 阶段 2a 新增 —— 自动发现 capture/ 和 ui/ 下已存在的 .cpp（编码 Agent 写完一个加一个）
+file(GLOB CAPTURE_SOURCES CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/capture/*.cpp")
+file(GLOB UI_SOURCES       CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/ui/*.cpp")
+
 # 工具链文件：直接 include mingw-w64.cmake 的内容（由 preset 引用时生效）
+# 测试文件：自动发现 test_trae_*.cpp（阶段 0/1/2a 全部一起编译）
+file(GLOB TEST_FILES CONFIGURE_DEPENDS "test_trae_*.cpp")
+
 add_executable(SnapLite_trae_tests
     test_main.cpp
-    test_trae_settings.cpp
-    test_trae_hotkey.cpp
-    test_trae_migration.cpp
-    test_trae_paths_strings.cpp
-    test_trae_logger.cpp
-    test_trae_autostart.cpp
+    ${TEST_FILES}
     ${CORE_SOURCES}
+    ${CAPTURE_SOURCES}
+    ${UI_SOURCES}
 )
 
 target_include_directories(SnapLite_trae_tests PRIVATE

@@ -1,6 +1,8 @@
 #include "app/App.h"
 
 #include "app/InstanceGuard.h"
+#include "capture/CaptureSession.h"
+#include "ui/OverlayLayout.h"
 #include "util/Logger.h"
 
 namespace snaplite::app {
@@ -129,7 +131,7 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         switch (LOWORD(wp))
         {
         case TrayIcon::kCmdCapture:
-            tray_.ShowBalloon(L"SnapLite", L"功能开发中");
+            StartCapture();
             break;
         case TrayIcon::kCmdSettings:
             tray_.ShowBalloon(L"SnapLite", L"功能开发中");
@@ -152,7 +154,7 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (wp == kHotkeyId)
         {
             log::InfoW(L"热键触发");
-            tray_.ShowBalloon(L"SnapLite", L"截图功能开发中");
+            StartCapture();
         }
         return 0;
 
@@ -162,6 +164,29 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
     default:
         return DefWindowProcW(hwnd, msg, wp, lp);
+    }
+}
+
+void App::StartCapture()
+{
+    // 串行锁：会话未结束时忽略新的触发
+    if (capture::CaptureSession::IsRunning())
+        return;
+
+    capture::GdiScreenSource source;
+    const capture::CaptureSession::Outcome outcome =
+        capture::CaptureSession::Run(instance_, source);
+
+    switch (outcome.result)
+    {
+    case capture::CaptureSession::Result::Confirmed:
+        tray_.ShowBalloon(L"SnapLite", L"已选择 " + ui::SizeLabelText(outcome.selection));
+        break;
+    case capture::CaptureSession::Result::Failed:
+        tray_.ShowBalloon(L"SnapLite", L"截图失败");
+        break;
+    default:
+        break;   // 取消：不提示
     }
 }
 
