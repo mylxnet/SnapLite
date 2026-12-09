@@ -1,6 +1,6 @@
 # SnapLite 测试文档
 
-> 版本 v1.0.0 · 日期 2026-12-09 · 依据 `doc/tasks/stage*_report.md`、`doc/tasks/stage*_test_report.md`、`doc/PROJECT_STATE.md` 与实际运行结果整理。
+> 版本 v1.0.0 · 日期 2026-12-09 · 依据各阶段开发与测试记录及实际运行结果整理。
 
 ## 一、测试方式
 

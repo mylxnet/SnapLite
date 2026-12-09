@@ -155,7 +155,7 @@ SnapLite/
 ├── test_trae/                  # TRAE 独立测试工程
 ├── scripts/                    # build.sh / test.sh / package.sh / fetch-tessdata.sh
 ├── prototype/                  # 交互 demo 与图标设计稿
-├── doc/                        # 设计、技术方案、状态、测试文档、图片
+├── doc/                        # 测试文档（TEST.md）与界面截图（images/）
 └── dist/                       # 打包产物（不入库）
 ```
 

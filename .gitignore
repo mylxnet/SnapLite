@@ -26,3 +26,9 @@ vcpkg_installed/
 tessdata/
 stage0_result.txt
 selftest_result.txt
+
+## 开发过程文档（只留本机，不上传）
+doc/tasks/
+doc/PROJECT_STATE.md
+doc/DESIGN.md
+doc/PROJECT.md
