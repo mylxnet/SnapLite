@@ -14,11 +14,45 @@
 #include "ocr/RecognizeJob.h"
 #include "ocr/TessdataManager.h"
 #include "settings/Settings.h"
+#include "util/Paths.h"
 
 using namespace snaplite::capture;
 using namespace snaplite::ocr;
 
 namespace fs = std::filesystem;
+
+// 按固定优先级查找 tessdata 语言包：不依赖当前目录。
+// 1. exe 目录往上一级 → 主 build 的 tessdata（test 在 quickocr-test，主工程在 quickocr）
+// 2. 固定项目 dist 路径（E 盘）
+// 3. HOME/build/quickocr/tessdata（原生 WSL 路径兜底）
+static fs::path FindTraineddata(const wchar_t* name)
+{
+    std::wstring fname = std::wstring(L"\\") + name;
+
+    // 1. 从 exe 目录推算主 build 的 tessdata
+    std::wstring exeDir = snaplite::paths::GetExeDir();     // 末尾带 '\'
+    std::wstring probe1 = exeDir + L"..\\quickocr\\tessdata" + fname;
+    if (GetFileAttributesW(probe1.c_str()) != INVALID_FILE_ATTRIBUTES)
+        return fs::path(probe1);
+
+    // 2. 固定 Windows 路径：项目 dist
+    std::wstring probe2 = L"E:\\app\\quckocr\\dist\\tessdata" + fname;
+    if (GetFileAttributesW(probe2.c_str()) != INVALID_FILE_ATTRIBUTES)
+        return fs::path(probe2);
+
+    // 3. HOME/build/quickocr/tessdata（fs 在 WSL 里能识别 /mnt/e/...）
+    fs::path home = fs::path(getenv("HOME") ? getenv("HOME") : "/root");
+    fs::path probe3 = home / "build" / "quickocr" / "tessdata" / name;
+    if (fs::exists(probe3))
+        return probe3;
+
+    // 4. 项目根的 dist（fs 原生路径）
+    fs::path probe4 = fs::path("/mnt/e/app/quckocr/dist/tessdata") / name;
+    if (fs::exists(probe4))
+        return probe4;
+
+    return {};
+}
 
 static Image MakeSolid(int w, int h, uint8_t gray) {
     auto img = Image::Create(w, h);
@@ -142,32 +176,13 @@ TEST_SUITE("RecognizeJob_2") {
         fs::create_directories(tessDir);
 
         std::wstring destEng = tessDir + L"\\eng.traineddata";
-        bool copied = false;
-        std::vector<std::wstring> candidates = {
-            L"dist\\tessdata\\eng.traineddata",
-            L"../dist/tessdata/eng.traineddata",
-        };
-        for (auto& c : candidates) {
-            if (fs::exists(c)) {
-                fs::copy_file(c, destEng, fs::copy_options::overwrite_existing);
-                copied = true;
-                break;
-            }
-        }
-        if (!copied) {
-            fs::path home = fs::path(getenv("HOME") ? getenv("HOME") : "/root");
-            fs::path buildEng = home / "build" / "quickocr" / "tessdata" / "eng.traineddata";
-            if (fs::exists(buildEng)) {
-                fs::copy_file(buildEng, destEng, fs::copy_options::overwrite_existing);
-                copied = true;
-            }
-        }
-
-        if (!copied) {
+        fs::path engSrc = FindTraineddata(L"eng.traineddata");
+        if (engSrc.empty()) {
             FAIL_CHECK("无法找到 eng.traineddata，跳过本测试");
             fs::remove_all(tessDir);
             return;
         }
+        fs::copy_file(engSrc, destEng, fs::copy_options::overwrite_existing);
 
         Image img = MakeSolid(50, 20, 255);
 
@@ -196,20 +211,8 @@ TEST_SUITE("RecognizeJob_2") {
         s.engine = L"Tesseract";
         s.language = L"eng";
 
-        // 找 tessdata
-        std::vector<std::wstring> candidates = {
-            L"dist\\tessdata\\eng.traineddata",
-            L"../dist/tessdata/eng.traineddata",
-        };
-        fs::path engPath;
-        for (auto& c : candidates) {
-            if (fs::exists(c)) { engPath = c; break; }
-        }
-        if (engPath.empty()) {
-            fs::path home = fs::path(getenv("HOME") ? getenv("HOME") : "/root");
-            fs::path buildEng = home / "build" / "quickocr" / "tessdata" / "eng.traineddata";
-            if (fs::exists(buildEng)) engPath = buildEng;
-        }
+        // 找 tessdata（已不依赖当前目录）
+        fs::path engPath = FindTraineddata(L"eng.traineddata");
         if (engPath.empty()) {
             FAIL_CHECK("无法找到 eng.traineddata");
             return;

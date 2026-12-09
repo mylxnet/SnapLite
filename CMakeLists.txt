@@ -50,11 +50,15 @@ find_package(doctest CONFIG REQUIRED)
 # 基础模块源码：主程序与单元测试共用，保证测试覆盖实际交付的代码
 set(SNAPLITE_CORE_SOURCES
     src/settings/Settings.cpp
+    src/settings/Validate.cpp
+    src/settings/LanguageOptions.cpp
+    src/settings/HotkeyEdit.cpp
     src/settings/Migration.cpp
     src/util/Logger.cpp
     src/util/Paths.cpp
     src/util/Strings.cpp
     src/app/HotkeyDef.cpp
+    src/app/DialogPolicy.cpp
     src/capture/Geometry.cpp
     src/capture/Image.cpp
     src/capture/Selection.cpp
@@ -100,6 +104,9 @@ add_executable(SnapLite WIN32
     src/app/HotkeyService.cpp
     src/app/InstanceGuard.cpp
     src/app/AutoStart.cpp
+    src/settings/SettingsDialog.cpp
+    src/dialogs/HelpDialog.cpp
+    src/dialogs/AboutDialog.cpp
     src/selftest.cpp
     src/res/SnapLite.rc
     ${SNAPLITE_CORE_SOURCES}
@@ -149,6 +156,7 @@ add_executable(SnapLite_tests
     test/test_stage3b.cpp
     test/test_stage4a.cpp
     test/test_stage4b.cpp
+    test/test_stage5.cpp
     src/app/AutoStart.cpp
     ${SNAPLITE_CORE_SOURCES}
     ${SNAPLITE_CAPTURE_SOURCES}

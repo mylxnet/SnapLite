@@ -35,24 +35,16 @@ find_package(Tesseract CONFIG REQUIRED)
 find_package(ZXing CONFIG REQUIRED)
 
 # 直接编译主工程的 src 代码（除 main.cpp、selftest.cpp、.rc）
-set(CORE_SOURCES
-    "${MAIN_SOURCE_DIR}/src/settings/Settings.cpp"
-    "${MAIN_SOURCE_DIR}/src/settings/Migration.cpp"
-    "${MAIN_SOURCE_DIR}/src/app/HotkeyDef.cpp"
-    "${MAIN_SOURCE_DIR}/src/app/HotkeyService.cpp"
-    "${MAIN_SOURCE_DIR}/src/app/AutoStart.cpp"
-    "${MAIN_SOURCE_DIR}/src/app/InstanceGuard.cpp"
-    "${MAIN_SOURCE_DIR}/src/app/TrayIcon.cpp"
-    "${MAIN_SOURCE_DIR}/src/app/App.cpp"
-)
-
-# 自动发现 util/、capture/、ui/、annotate/、ocr/、qr/ 下的全部 .cpp
+# 自动发现 app/、util/、capture/、ui/、annotate/、ocr/、qr/、settings/、dialogs/ 下的全部 .cpp
+file(GLOB APP_SOURCES     CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/app/*.cpp")
 file(GLOB UTIL_SOURCES    CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/util/*.cpp")
 file(GLOB CAPTURE_SOURCES CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/capture/*.cpp")
 file(GLOB UI_SOURCES      CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/ui/*.cpp")
 file(GLOB ANNOTATE_SOURCES CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/annotate/*.cpp")
 file(GLOB OCR_SOURCES     CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/ocr/*.cpp")
 file(GLOB QR_SOURCES      CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/qr/*.cpp")
+file(GLOB SETTINGS_SOURCES CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/settings/*.cpp")
+file(GLOB DIALOGS_SOURCES CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/dialogs/*.cpp")
 
 # 工具链文件：直接 include mingw-w64.cmake 的内容（由 preset 引用时生效）
 # 测试文件：自动发现 test_trae_*.cpp（阶段 0/1/2a 全部一起编译）
@@ -61,7 +53,9 @@ file(GLOB TEST_FILES CONFIGURE_DEPENDS "test_trae_*.cpp")
 add_executable(SnapLite_trae_tests
     test_main.cpp
     ${TEST_FILES}
-    ${CORE_SOURCES}
+    ${APP_SOURCES}
+    ${SETTINGS_SOURCES}
+    ${DIALOGS_SOURCES}
     ${UTIL_SOURCES}
     ${CAPTURE_SOURCES}
     ${UI_SOURCES}

@@ -1,7 +1,15 @@
 #include "app/App.h"
 
+#include <commctrl.h>
+
 #include "app/InstanceGuard.h"
+#include "app/AutoStart.h"
+#include "app/DialogPolicy.h"
 #include "capture/CaptureSession.h"
+#include "dialogs/AboutDialog.h"
+#include "dialogs/HelpDialog.h"
+#include "settings/HotkeyEdit.h"
+#include "settings/SettingsDialog.h"
 #include "ui/OverlayLayout.h"
 #include "util/Logger.h"
 
@@ -33,6 +41,13 @@ UINT App::TaskbarCreatedMessage()
 
 int App::Run()
 {
+    // Common Controls v6（manifest 已声明依赖）；失败只影响控件外观，仍继续启动
+    INITCOMMONCONTROLSEX icc{};
+    icc.dwSize = sizeof(icc);
+    icc.dwICC = ICC_STANDARD_CLASSES;
+    if (!InitCommonControlsEx(&icc))
+        log::WarnW(L"InitCommonControlsEx 失败，设置 / 帮助 / 关于窗口可能使用旧版控件外观");
+
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
     wc.style = 0;
@@ -101,7 +116,7 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     if (msg == GetWakeupMessage())
     {
         log::InfoW(L"收到第二实例的唤醒消息");
-        tray_.ShowBalloon(L"SnapLite", L"SnapLite 已在后台运行");
+        OpenSettings();
         return 0;
     }
 
@@ -115,8 +130,7 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
         if (lp == WM_LBUTTONDBLCLK)
         {
-            // 双击 = 设置（阶段 1 先提示开发中）
-            tray_.ShowBalloon(L"SnapLite", L"功能开发中");
+            OpenSettings();
         }
         else if (lp == WM_RBUTTONUP)
         {
@@ -134,13 +148,13 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             StartCapture();
             break;
         case TrayIcon::kCmdSettings:
-            tray_.ShowBalloon(L"SnapLite", L"功能开发中");
+            OpenSettings();
             break;
         case TrayIcon::kCmdHelp:
-            tray_.ShowBalloon(L"SnapLite", L"功能开发中");
+            OpenHelp();
             break;
         case TrayIcon::kCmdAbout:
-            tray_.ShowBalloon(L"SnapLite", L"功能开发中");
+            OpenAbout();
             break;
         case TrayIcon::kCmdQuit:
             PostQuitMessage(0);
@@ -157,7 +171,6 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             StartCapture();
         }
         return 0;
-
     case WM_DESTROY:
         PostQuitMessage(0);
         return 0;
@@ -167,9 +180,170 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
 }
 
+app::HotkeyDef App::CurrentHotkey() const
+{
+    const ParseResult parsed = ParseHotkey(settings_.hotkey);
+    if (parsed.ok)
+        return parsed.def;
+    return ParseHotkey(L"Control|Shift|O").def;
+}
+
+void App::OpenSettings()
+{
+    if (settingsDialogOpen_)
+        return;
+
+    // 三个窗口互斥：已有任一窗口时只激活并闪烁，不打开新的（§8.4）
+    if (DecideDialog(CurrentDialogKind(), DialogKind::Settings) == DialogAction::ActivateExisting)
+    {
+        ActivateCurrentDialog();
+        return;
+    }
+
+    if (capture::CaptureSession::IsRunning())
+    {
+        tray_.ShowBalloon(L"SnapLite", L"截图进行中，完成后再打开设置");
+        return;
+    }
+
+    settingsDialogOpen_ = true;
+    const settings::SettingsDialogResult result = settings::ShowSettingsDialog(
+        instance_, nullptr, settings_, nullptr,
+        [this](bool paused) {
+            // 录入快捷键期间暂停全局热键，避免录入的组合直接触发截图（§8.3）
+            if (paused)
+            {
+                hotkeys_.Unregister();
+                return;
+            }
+            // 恢复注册当前生效的设置；失败必须让用户看到
+            const ParseResult parsed = ParseHotkey(settings_.hotkey);
+            std::wstring error;
+            if (!parsed.ok || !hotkeys_.Register(parsed.def, &error))
+                tray_.ShowBalloon(L"SnapLite", L"快捷键恢复注册失败，请到设置中更换");
+        });
+    settingsDialogOpen_ = false;
+
+    if (result.saved)
+        ApplySavedSettings(result.value);
+}
+
+void App::OpenHelp()
+{
+    if (DecideDialog(CurrentDialogKind(), DialogKind::Help) == DialogAction::ActivateExisting)
+    {
+        ActivateCurrentDialog();
+        return;
+    }
+    dialogs::ShowHelpDialog(instance_, CurrentHotkey());
+}
+
+void App::OpenAbout()
+{
+    if (DecideDialog(CurrentDialogKind(), DialogKind::About) == DialogAction::ActivateExisting)
+    {
+        ActivateCurrentDialog();
+        return;
+    }
+    dialogs::ShowAboutDialog(instance_);
+}
+
+void App::ActivateCurrentDialog()
+{
+    const HWND hwnd = CurrentDialogHwnd();
+    if (!hwnd)
+        return;
+
+    ShowWindow(hwnd, SW_RESTORE);
+    if (!SetForegroundWindow(hwnd))
+    {
+        // 前台权限被系统拒绝时退回到 SetActiveWindow，并记录错误码
+        log::WarnW(L"前置已打开对话框失败，错误码 " + std::to_wstring(GetLastError()));
+        SetActiveWindow(hwnd);
+    }
+
+    FLASHWINFO info{};
+    info.cbSize = sizeof(info);
+    info.hwnd = hwnd;
+    info.dwFlags = FLASHW_CAPTION;   // 只闪标题栏
+    info.uCount = 3;                 // 闪烁 3 次
+    info.dwTimeout = 0;              // 0 = 使用系统默认闪烁间隔（毫秒）
+    if (!FlashWindowEx(&info))
+        log::WarnW(L"闪烁对话框标题栏失败，错误码 " + std::to_wstring(GetLastError()));
+}
+
+void App::ApplySavedSettings(const settings::Settings& saved)
+{
+    const settings::Settings previous = settings_;
+
+    if (!settings::Save(saved))
+    {
+        MessageBoxW(nullptr, L"设置保存失败：无法写入配置文件，详见日志。",
+                    L"SnapLite", MB_OK | MB_ICONERROR);
+        return;
+    }
+
+    const app::ParseResult oldParsed = ParseHotkey(previous.hotkey);
+    const app::ParseResult newParsed = ParseHotkey(saved.hotkey);
+    const bool hotkeyChanged =
+        !(oldParsed.ok && newParsed.ok &&
+          oldParsed.def.mods == newParsed.def.mods &&
+          oldParsed.def.vk == newParsed.def.vk);
+
+    if (hotkeyChanged)
+    {
+        // 对话框已拦截无效快捷键，这里仅作防御，避免把无法注册的值留在配置里
+        if (!newParsed.ok)
+        {
+            if (!settings::Save(previous))
+                log::ErrorW(L"快捷键无效时恢复旧配置失败");
+            MessageBoxW(nullptr, L"快捷键配置无效，已保留原设置。",
+                        L"SnapLite", MB_OK | MB_ICONERROR);
+            return;
+        }
+
+        hotkeys_.Unregister();
+        std::wstring error;
+        if (!hotkeys_.Register(newParsed.def, &error))
+        {
+            // 回滚：重新注册旧快捷键，并把旧值写回内存和配置文件
+            if (oldParsed.ok)
+            {
+                std::wstring rollbackError;
+                if (!hotkeys_.Register(oldParsed.def, &rollbackError))
+                    log::ErrorW(L"回滚旧快捷键失败：" + rollbackError);
+            }
+
+            settings_ = previous;
+            if (!settings::Save(previous))
+                log::ErrorW(L"快捷键注册失败后恢复旧配置失败");
+
+            const std::wstring text =
+                L"快捷键 " + settings::HotkeyDisplay(newParsed.def) +
+                L" 注册失败：" + error + L"\n已恢复原快捷键。";
+            MessageBoxW(nullptr, text.c_str(), L"SnapLite", MB_OK | MB_ICONERROR);
+            return;
+        }
+    }
+
+    settings_ = saved;
+
+    // 开机自启失败不阻止设置生效，但必须提示
+    if (!AutoStart::Apply(settings_.runAtStartup))
+        tray_.ShowBalloon(L"SnapLite", L"开机自启设置失败，请检查系统权限");
+
+    if (hotkeyChanged)
+        tray_.ShowBalloon(L"SnapLite", L"设置已保存，快捷键 " +
+                          settings::HotkeyDisplay(newParsed.def) + L" 已生效");
+    else
+        tray_.ShowBalloon(L"SnapLite", L"设置已保存");
+}
+
 void App::StartCapture()
 {
-    // 串行锁：会话未结束时忽略新的触发
+    // 设置窗口打开时不进入截图；会话未结束时忽略新的触发
+    if (settingsDialogOpen_)
+        return;
     if (capture::CaptureSession::IsRunning())
         return;
 
