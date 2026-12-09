@@ -4,15 +4,20 @@
 
 #include <string>
 #include <vector>
+#include <memory>
 
 #include "annotate/AnnotationStack.h"
+#include "annotate/Mosaic.h"
 #include "annotate/Style.h"
 #include "capture/Geometry.h"
 #include "capture/Image.h"
 #include "capture/Monitor.h"
 #include "capture/ScreenShot.h"
 #include "capture/Selection.h"
+#include "settings/Settings.h"
 #include "ui/D2D.h"
+#include "ui/StyleBar.h"
+#include "ui/StyleBarView.h"
 #include "ui/Toolbar.h"
 #include "ui/ToolbarView.h"
 #include "util/Clipboard.h"
@@ -26,10 +31,11 @@ class OverlayWindow {
 public:
     enum class EndReason { None, Cancelled, Confirmed, Copied, Saved };
 
-    // clipboard / saveDialog 为 nullptr 时使用系统实现
+    // clipboard / saveDialog / settings 为 nullptr 时使用系统实现 / 不读写设置
     OverlayWindow(HINSTANCE instance, Image shot, const VirtualScreen& vs,
                   std::vector<MonitorDesc> monitors,
-                  util::IClipboard* clipboard = nullptr, util::ISaveDialog* saveDialog = nullptr);
+                  util::IClipboard* clipboard = nullptr, util::ISaveDialog* saveDialog = nullptr,
+                  settings::Settings* settings = nullptr);
     ~OverlayWindow();
 
     OverlayWindow(const OverlayWindow&) = delete;
@@ -43,6 +49,8 @@ public:
     EndReason Reason() const { return reason_; }
     Rect Selection() const { return result_; }
     const std::wstring& SavedPath() const { return savedPath_; }
+    // 会话期间标注样式是否被属性栏改过（用于结束后决定是否保存设置）
+    bool StyleChanged() const { return styleChanged_; }
 
 private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
@@ -65,18 +73,35 @@ private:
     bool PointOnToolbar(Point p, int* index) const;
     void SetHover(int index);
     void TriggerTool(int index);
+
+    // ---- 属性栏（3b）----
+    bool StyleBarShown() const;                      // 工具选中且有选区时显示，取消选中隐藏
+    ui::StyleBarMetrics StyleMetricsFor(Rect sel) const;
+    Rect StyleBarRectFor(Rect sel, const ui::ToolbarLayout& toolbar,
+                         const ui::StyleBarMetrics& metrics) const;
+    bool PointOnStyleBar(Point p, int* index) const; // 分隔线 / 空白 index = -1
+    void SyncStyleBar();                             // 按当前工具与样式重建属性栏模型
     void DoCopy();      // 复制到剪贴板，成功即结束会话；失败在遮罩顶部提示 3 秒
     void DoSave();      // 另存为，成功即结束会话；取消或失败回到工具栏
 
     // ---- 标注（3a）----
     void SyncToolbar();                              // 撤销可用状态 / 工具选中态
     void ToggleTool(annotate::Tool tool);
+    void SetStyle(const annotate::StyleState& style);        // 属性栏改动；写回内存设置并标记变化
     void BeginDraw(Point p);
     void UpdateDraw(Point p);
     void EndDraw();
     Point ClampToSelection(Point p) const;
     double SelectionDpi() const;
     void ShowTopHint(const wchar_t* text);           // 顶部提示 3 秒
+
+    // ---- 文字标注（3b）----
+    void BeginText(Point p);                         // 在点击处创建子 EDIT 控件
+    void CommitText();                               // 去空白后非空则入栈并删除编辑框
+    void ResizeEdit();                               // 宽度随内容增长，不超出选区右边
+    void DestroyEditControl();                       // 只删控件与字体，不入栈
+    static LRESULT CALLBACK EditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    LRESULT HandleEditMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 
     void RequestPaint(bool force = false);           // 仅在画面状态变化时 InvalidateRect
     void RenderFrame();
@@ -109,8 +134,12 @@ private:
     // ---- 工具栏状态 ----
     std::vector<ui::ToolItem> tools_;
     ui::ToolbarView toolbarView_;
+    ui::StyleBarView styleBarView_;                  // 属性栏绘制（3b）
+    std::vector<ui::StyleItem> styleItems_;
+    Rect styleBarRect_{};
     int hoverTool_ = -1;              // 悬停的按钮下标；-1 = 无
     bool toolbarPressed_ = false;     // 鼠标在工具栏上按下且未松开
+    bool styleBarPressed_ = false;    // 鼠标在属性栏上按下且未松开
     bool tooltipVisible_ = false;     // 悬停 400 ms 后显示提示
     const wchar_t* hintText_ = nullptr;  // 顶部提示文字（复制失败 / 保存对话框打不开）
     bool copyHintVisible_ = false;    // 复制失败的顶部提示（3 秒）
@@ -118,9 +147,24 @@ private:
     // ---- 标注状态（3a）----
     annotate::AnnotationStack annotations_;
     annotate::StyleState style_;
+    annotate::StyleState initialStyle_;               // 会话开始时的样式，用于判断是否需要保存
+    settings::Settings* settings_ = nullptr;          // 可为空（测试）：不读不写设置
+    bool styleChanged_ = false;
     annotate::Tool activeTool_ = annotate::Tool::None;
     bool drawing_ = false;
     annotate::Annotation drafting_;
+
+    // ---- 马赛克（3b）----
+    std::unique_ptr<annotate::MosaicBuilder> mosaic_;   // 拖动期间有效
+    annotate::MosaicMode mosaicMode_ = annotate::MosaicMode::Brush;   // 按下时捕获
+
+    // ---- 文字编辑框（3b）----
+    HWND edit_ = nullptr;                // 子 EDIT 控件；非空表示正在编辑
+    WNDPROC editProc_ = nullptr;         // EDIT 原始窗口过程（子类化后转回它）
+    HFONT editFont_ = nullptr;           // 与当前字号一致的字体
+    annotate::PointF editPos_{};         // 文字左上角（截图坐标）
+    float editFontPx_ = 0;               // 字号（物理像素）
+    uint32_t editColor_ = 0;             // 0xRRGGBB
 
     // 上次重绘时的画面状态，用来判断是否需要重绘
     SelMode drawnMode_ = SelMode::Idle;

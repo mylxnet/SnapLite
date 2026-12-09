@@ -5,14 +5,21 @@
 #include <windows.h>
 #include <dbghelp.h>
 #include <objbase.h>
+#include <psapi.h>
 
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cwchar>
 #include <string>
+#include <vector>
 
 #include "app/App.h"
 #include "app/AutoStart.h"
 #include "app/InstanceGuard.h"
+#include "capture/Monitor.h"
+#include "capture/OverlayWindow.h"
+#include "capture/ScreenShot.h"
 #include "selftest.h"
 #include "settings/Migration.h"
 #include "settings/Settings.h"
@@ -79,6 +86,100 @@ LONG WINAPI CrashFilter(EXCEPTION_POINTERS* exception)
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
+// --memtest 的轮数；未指定返回 0
+int MemTestRounds()
+{
+    const wchar_t* p = std::wcsstr(GetCommandLineW(), L"--memtest");
+    if (!p)
+        return 0;
+    p += std::wcslen(L"--memtest");
+    while (*p == L' ' || *p == L'\t' || *p == L'=')
+        ++p;
+    const long value = std::wcstol(p, nullptr, 10);
+    return value > 0 ? static_cast<int>(value) : 0;
+}
+
+// 内存自测（仅测试用）：截图 → 建遮罩窗口 → 立即销毁，不调用 ShowWindow / Run。
+// 每轮把 WorkingSetSize 与 PrivateUsage（字节）写到 exe 同级 memtest_result.txt，一行两个数。
+int RunMemTest(HINSTANCE instance, int rounds)
+{
+    wchar_t module[MAX_PATH]{};
+    const DWORD length = GetModuleFileNameW(nullptr, module, MAX_PATH);
+    if (length == 0 || length >= MAX_PATH)
+    {
+        std::printf("memtest: 无法取得 exe 路径\n");
+        return 1;
+    }
+
+    std::wstring path(module, length);
+    const size_t slash = path.find_last_of(L"\\/");
+    if (slash == std::wstring::npos)
+    {
+        std::printf("memtest: exe 路径没有目录部分\n");
+        return 1;
+    }
+    path.erase(slash + 1);
+    path += L"memtest_result.txt";
+
+    std::string output;
+    output.reserve(static_cast<size_t>(rounds) * 32);
+
+    for (int i = 1; i <= rounds; ++i)
+    {
+        {
+            snaplite::capture::GdiScreenSource source;
+            snaplite::capture::Image shot;
+            snaplite::capture::VirtualScreen vs;
+            if (!source.Capture(shot, vs) || shot.Empty())
+            {
+                std::printf("memtest: 第 %d 轮截图失败\n", i);
+                return 1;
+            }
+
+            snaplite::capture::SystemMonitorProvider provider(
+                snaplite::capture::Point{vs.bounds.x, vs.bounds.y});
+            std::vector<snaplite::capture::MonitorDesc> monitors = provider.Monitors();
+
+            // Create 只建隐藏窗口与 D2D 资源；离开作用域立即销毁，全程不显示
+            snaplite::capture::OverlayWindow overlay(instance, std::move(shot), vs, std::move(monitors));
+            if (!overlay.Create())
+            {
+                std::printf("memtest: 第 %d 轮创建遮罩失败\n", i);
+                return 1;
+            }
+        }
+
+        PROCESS_MEMORY_COUNTERS_EX counters{};
+        counters.cb = sizeof(counters);
+        if (!GetProcessMemoryInfo(GetCurrentProcess(),
+                                  reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters),
+                                  sizeof(counters)))
+        {
+            std::printf("memtest: 第 %d 轮读取内存计数失败\n", i);
+            return 1;
+        }
+
+        char line[96]{};
+        std::snprintf(line, sizeof(line), "%llu %llu\n",
+                      static_cast<unsigned long long>(counters.WorkingSetSize),
+                      static_cast<unsigned long long>(counters.PrivateUsage));
+        output += line;
+    }
+
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+    {
+        std::printf("memtest: 无法写入 memtest_result.txt\n");
+        return 1;
+    }
+
+    DWORD written = 0;
+    const BOOL ok = WriteFile(file, output.data(), static_cast<DWORD>(output.size()), &written, nullptr);
+    CloseHandle(file);
+    return ok && written == output.size() ? 0 : 1;
+}
+
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
@@ -86,6 +187,16 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
     SetDpiAwareness();
 
     const HRESULT comResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+
+    // 内存自测：只建隐藏窗口，不显示，不影响托盘与单实例
+    const int memtestRounds = MemTestRounds();
+    if (memtestRounds > 0)
+    {
+        const int rc = RunMemTest(hInstance, memtestRounds);
+        if (SUCCEEDED(comResult))
+            CoUninitialize();
+        return rc;
+    }
 
     // 自测只需要 COM / WIC，不需要走单实例与托盘
     if (std::wcsstr(GetCommandLineW(), L"--selftest") != nullptr)

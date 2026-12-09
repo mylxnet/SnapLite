@@ -2,8 +2,12 @@
 
 #include <windowsx.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cwchar>
+#include <cwctype>
+#include <string>
+#include <vector>
 
 #include "annotate/Exporter.h"
 #include "annotate/Renderer.h"
@@ -29,6 +33,9 @@ constexpr const wchar_t* kHintText = L"拖拽框选截图区域\u3000ESC 取消"
 constexpr const wchar_t* kCopyFailText = L"剪贴板被占用，复制失败，可以改用保存";
 constexpr const wchar_t* kSaveFailText = L"无法打开保存对话框，请查看日志";
 constexpr const wchar_t* kComposeFailText = L"生成截图失败，请查看日志";
+constexpr const wchar_t* kTextEditFailText = L"无法创建文字输入框";
+
+constexpr int kTextEditId = 101;        // 子 EDIT 控件 ID（WM_COMMAND 区分用）
 
 constexpr UINT_PTR kTooltipTimer = 1;   // 悬停 400 ms 后显示提示
 constexpr UINT_PTR kCopyHintTimer = 2;   // 复制失败提示显示 3 秒
@@ -68,6 +75,36 @@ D2D1_RECT_F ToRectF(Rect r)
 bool Same(Rect a, Rect b)
 {
     return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
+}
+
+// 框选马赛克的白色虚线外框（demo setLineDash([4,3])）；线宽 1 物理像素
+void DrawDashedRect(ui::D2DContext& d2d, ID2D1RenderTarget* target, D2D1_RECT_F rect,
+                    ID2D1SolidColorBrush* brush)
+{
+    if (!d2d.Factory())
+        return;
+
+    D2D1_STROKE_STYLE_PROPERTIES props{};
+    props.startCap = D2D1_CAP_STYLE_FLAT;
+    props.endCap = D2D1_CAP_STYLE_FLAT;
+    props.dashCap = D2D1_CAP_STYLE_FLAT;
+    props.lineJoin = D2D1_LINE_JOIN_MITER;
+    props.miterLimit = 10.0f;
+    props.dashStyle = D2D1_DASH_STYLE_CUSTOM;
+    props.dashOffset = 0.0f;
+
+    // 虚线长度以线宽的倍数计；线宽 1 px，所以 4 / 3 即 4 px / 3 px
+    const float dashes[2] = {4.0f, 3.0f};
+    ID2D1StrokeStyle* style = nullptr;
+    const HRESULT hr = d2d.Factory()->CreateStrokeStyle(props, dashes, 2, &style);
+    if (FAILED(hr) || !style)
+    {
+        log::ErrorW(L"创建马赛克虚线线型失败，HRESULT " + std::to_wstring(hr));
+        return;
+    }
+
+    target->DrawRectangle(rect, brush, 1.0f, style);   // 线宽 1 物理像素
+    style->Release();
 }
 
 // 手柄中心：与 SelectionModel::HitTest 的规则 8 保持一致（整数坐标，保证手柄边缘清晰）
@@ -118,7 +155,7 @@ annotate::Tool ToolFor(ui::ToolId id)
     }
 }
 
-// 3a 可实际拖拽绘制的工具；文字、马赛克只可选中，绘制留到 3b
+// 可直接拖拽绘制的工具；文字 / 马赛克在 3b 有各自的交互（见 BeginText / BeginDraw）
 bool ToolCanDraw(annotate::Tool tool)
 {
     return tool == annotate::Tool::Rect || tool == annotate::Tool::Ellipse ||
@@ -129,7 +166,8 @@ bool ToolCanDraw(annotate::Tool tool)
 
 OverlayWindow::OverlayWindow(HINSTANCE instance, Image shot, const VirtualScreen& vs,
                              std::vector<MonitorDesc> monitors,
-                             util::IClipboard* clipboard, util::ISaveDialog* saveDialog)
+                             util::IClipboard* clipboard, util::ISaveDialog* saveDialog,
+                             settings::Settings* settings)
     : instance_(instance),
       shot_(std::move(shot)),
       virtualRect_(vs.bounds),
@@ -138,8 +176,13 @@ OverlayWindow::OverlayWindow(HINSTANCE instance, Image shot, const VirtualScreen
       selection_(Rect{0, 0, vs.bounds.w, vs.bounds.h}),
       clipboard_(clipboard),
       saveDialog_(saveDialog),
-      tools_(ui::DefaultToolbar())
+      tools_(ui::DefaultToolbar()),
+      settings_(settings)
 {
+    // 会话开始时从当前设置读取样式；没有设置对象时用 StyleState 默认值
+    if (settings_)
+        style_ = annotate::FromSettings(*settings_);
+    initialStyle_ = style_;
 }
 
 OverlayWindow::~OverlayWindow()
@@ -251,6 +294,19 @@ void OverlayWindow::Run()
 
 void OverlayWindow::Shutdown()
 {
+    // 会话结束：编辑框未提交的内容随会话丢弃
+    DestroyEditControl();
+    mosaic_.reset();
+
+    // 先停掉定时器、释放鼠标捕获，再销毁窗口（窗口销毁后 hwnd_ 不可再用）
+    if (hwnd_)
+    {
+        KillTimer(hwnd_, kTooltipTimer);
+        KillTimer(hwnd_, kCopyHintTimer);
+        if (GetCapture() == hwnd_)
+            ReleaseCapture();
+    }
+
     if (bitmap_)
     {
         bitmap_->Release();
@@ -268,11 +324,12 @@ void OverlayWindow::Shutdown()
         UnregisterClassW(kWindowClass, instance_);
         classRegistered_ = false;
     }
-    KillTimer(hwnd_, kTooltipTimer);
-    KillTimer(hwnd_, kCopyHintTimer);
     currentCursor_ = nullptr;
     hoverTool_ = -1;
     toolbarPressed_ = false;
+    styleBarPressed_ = false;
+    styleBarRect_ = Rect{};
+    styleItems_.clear();
     tooltipVisible_ = false;
     copyHintVisible_ = false;
 }
@@ -303,6 +360,18 @@ void OverlayWindow::OnMouseDown(Point p, bool doubleClick)
 {
     lastMouse_ = p;
 
+    // 文字编辑中点击编辑框外：先提交；点击编辑框本身时消息由 EDIT 自己处理，不会到这里
+    if (edit_)
+        CommitText();
+
+    // 鼠标在属性栏上：只处理属性栏点击，不影响选区和绘制
+    int styleIndex = -1;
+    if (PointOnStyleBar(p, &styleIndex))
+    {
+        styleBarPressed_ = true;
+        return;
+    }
+
     // 鼠标在工具栏上：不影响选区（分隔线、内边距同样不把按下传给选区）
     int tool = -1;
     if (ToolbarShown() && PointOnToolbar(p, &tool))
@@ -322,12 +391,21 @@ void OverlayWindow::OnMouseDown(Point p, bool doubleClick)
             return;
         }
 
-        // 选中标注工具：只响应选区内的按下；文字 / 马赛克在 3a 只选中不绘制
+        // 选中标注工具：只响应选区内的按下
         if (activeTool_ != annotate::Tool::None)
         {
             if (!sel.Contains(p))
                 return;   // 选区外按下不响应，也不改变选区
-            if (ToolCanDraw(activeTool_))
+            if (activeTool_ == annotate::Tool::Text)
+            {
+                BeginText(p);
+            }
+            else if (activeTool_ == annotate::Tool::Mosaic)
+            {
+                SetCapture(hwnd_);
+                BeginDraw(p);
+            }
+            else if (ToolCanDraw(activeTool_))
             {
                 SetCapture(hwnd_);
                 BeginDraw(p);
@@ -351,6 +429,18 @@ void OverlayWindow::OnMouseUp(Point p)
         EndDraw();
         if (GetCapture() == hwnd_)
             ReleaseCapture();
+        return;
+    }
+
+    // 在属性栏上按下后松开：同一个控件内松开才应用样式
+    if (styleBarPressed_)
+    {
+        styleBarPressed_ = false;
+        int index = -1;
+        if (PointOnStyleBar(p, &index) && index >= 0 && index < static_cast<int>(styleItems_.size()))
+            SetStyle(ui::ApplyStyleItem(style_, styleItems_[static_cast<size_t>(index)]));
+        if (!ended_)
+            SetHover(-1);
         return;
     }
 
@@ -384,6 +474,16 @@ void OverlayWindow::OnMouseMove(Point p)
         return;
     }
 
+    // 鼠标在属性栏上：光标为箭头，不参与选区操作
+    int styleIndex = -1;
+    const bool onStyleBar = PointOnStyleBar(p, &styleIndex);
+    if (styleBarPressed_ || onStyleBar)
+    {
+        SetHover(-1);
+        UpdateCursor(p);
+        return;
+    }
+
     // 鼠标在工具栏上：光标为箭头，不参与选区操作
     int tool = -1;
     const bool onToolbar = ToolbarShown() && PointOnToolbar(p, &tool);
@@ -403,9 +503,9 @@ void OverlayWindow::OnMouseMove(Point p)
 void OverlayWindow::UpdateCursor(Point p)
 {
     HCURSOR cursor = nullptr;
-    if (toolbarPressed_ || PointOnToolbar(p, nullptr))
+    if (toolbarPressed_ || PointOnToolbar(p, nullptr) || styleBarPressed_ || PointOnStyleBar(p, nullptr))
     {
-        // 鼠标在工具栏上（或在工具栏上按住未松开）：箭头
+        // 鼠标在工具栏 / 属性栏上（或在上面按住未松开）：箭头
         cursor = LoadCursorW(nullptr, IDC_ARROW);
         if (cursor && cursor != currentCursor_)
         {
@@ -491,6 +591,52 @@ bool OverlayWindow::PointOnToolbar(Point p, int* index) const
     return true;
 }
 
+bool OverlayWindow::StyleBarShown() const
+{
+    // 工具选中时显示，取消选中隐藏；没有选区时工具栏本身也不显示
+    return ToolbarShown() && activeTool_ != annotate::Tool::None && !styleItems_.empty();
+}
+
+ui::StyleBarMetrics OverlayWindow::StyleMetricsFor(Rect sel) const
+{
+    const MonitorDesc* monitor = MonitorForRect(monitors_, sel);
+    return ui::ScaleStyleMetrics(monitor ? monitor->dpi : 96u);
+}
+
+Rect OverlayWindow::StyleBarRectFor(Rect sel, const ui::ToolbarLayout& toolbar,
+                                    const ui::StyleBarMetrics& metrics) const
+{
+    const MonitorDesc* monitor = MonitorForRect(monitors_, sel);
+    const Rect work = monitor ? monitor->work : screen_;
+    const unsigned dpi = monitor ? monitor->dpi : 96u;
+    const Size bar = ui::StyleBarSize(styleItems_, metrics);
+    // 6 DIP 间距换算成物理像素
+    return ui::PlaceStyleBar(toolbar.rect, toolbar.place, bar, work, annotate::DipToPx(6, dpi));
+}
+
+bool OverlayWindow::PointOnStyleBar(Point p, int* index) const
+{
+    if (index)
+        *index = -1;
+    if (!StyleBarShown())
+        return false;
+
+    const Rect sel = selection_.Current();
+    const ui::StyleBarMetrics metrics = StyleMetricsFor(sel);
+    const ui::ToolbarLayout toolbar = ToolbarLayoutFor(sel, ToolbarMetricsFor(sel));
+    const Rect rect = StyleBarRectFor(sel, toolbar, metrics);
+    if (!rect.Contains(p))
+        return false;
+    if (index)
+        *index = ui::StyleBarHitTest(rect, styleItems_, metrics, p);
+    return true;
+}
+
+void OverlayWindow::SyncStyleBar()
+{
+    styleItems_ = ui::BuildStyleBar(activeTool_, style_);
+}
+
 void OverlayWindow::SetHover(int index)
 {
     if (hoverTool_ == index)
@@ -509,6 +655,8 @@ void OverlayWindow::SetHover(int index)
 
 void OverlayWindow::TriggerTool(int index)
 {
+    CommitText();   // 切换工具 / 撤销 / 复制 / 保存前先提交文字
+
     if (index < 0 || index >= static_cast<int>(tools_.size()))
         return;
 
@@ -566,8 +714,23 @@ void OverlayWindow::ToggleTool(annotate::Tool tool)
 {
     // 再点一次同一工具 → 取消选中，回到微调
     activeTool_ = activeTool_ == tool ? annotate::Tool::None : tool;
+    SyncStyleBar();
     SyncToolbar();
     UpdateCursor(lastMouse_);
+    RequestPaint(true);
+}
+
+void OverlayWindow::SetStyle(const annotate::StyleState& style)
+{
+    style_ = annotate::Sanitize(style);
+    styleChanged_ = style_.color != initialStyle_.color || style_.thickness != initialStyle_.thickness ||
+                    style_.fontSize != initialStyle_.fontSize || style_.mosaic != initialStyle_.mosaic;
+
+    // 每次属性栏改动后写回内存设置；落盘由 CaptureSession 在会话结束时统一处理
+    if (settings_)
+        annotate::ToSettings(style_, *settings_);
+
+    SyncStyleBar();
     RequestPaint(true);
 }
 
@@ -608,6 +771,20 @@ void OverlayWindow::BeginDraw(Point p)
     if (drafting_.type == annotate::Tool::Pen)
         drafting_.points.push_back(drafting_.p1);
 
+    // 马赛克：创建本次笔画的构造器；格大小由粗细档决定（物理像素，不随 DPI）
+    if (drafting_.type == annotate::Tool::Mosaic)
+    {
+        const int cell = annotate::kMosaicCellPx[style_.thickness];
+        mosaicMode_ = style_.mosaic;
+        mosaic_ = std::make_unique<annotate::MosaicBuilder>(shot_, sel, cell);
+        drafting_.cell = cell;
+        if (mosaicMode_ == annotate::MosaicMode::Brush)
+            mosaic_->BrushAt(drafting_.p1);
+        else
+            mosaic_->SetBox(drafting_.p1, drafting_.p1);
+        drafting_.cells = mosaic_->Cells();
+    }
+
     drawing_ = true;
     RequestPaint(true);
 }
@@ -626,6 +803,15 @@ void OverlayWindow::UpdateDraw(Point p)
             drafting_.points.back().x != point.x || drafting_.points.back().y != point.y)
             drafting_.points.push_back(point);
     }
+    else if (drafting_.type == annotate::Tool::Mosaic && mosaic_)
+    {
+        drafting_.p2 = point;
+        if (mosaicMode_ == annotate::MosaicMode::Brush)
+            mosaic_->BrushTo(point);
+        else
+            mosaic_->SetBox(drafting_.p1, point);   // 框选：实时重算覆盖的格
+        drafting_.cells = mosaic_->Cells();         // 拖动中即时预览
+    }
     else
     {
         drafting_.p2 = point;
@@ -641,6 +827,13 @@ void OverlayWindow::EndDraw()
     annotate::Annotation a = drafting_;
     drafting_ = annotate::Annotation{};
     drawing_ = false;
+
+    // 马赛克以构造器最终结果入栈（框选矩形宽/高 <= 3 时 cells 为空，IsMeaningful 会拒绝）
+    if (a.type == annotate::Tool::Mosaic && mosaic_)
+    {
+        a = mosaic_->Build(mosaicMode_);
+        mosaic_.reset();
+    }
 
     // 太小的标注不入栈；有标注即锁定选区
     annotations_.Push(a);
@@ -661,8 +854,299 @@ void OverlayWindow::ShowTopHint(const wchar_t* text)
     RequestPaint(true);
 }
 
+// ============ 文字标注（3b） ============
+
+void OverlayWindow::BeginText(Point p)
+{
+    if (edit_)
+        CommitText();
+
+    const Rect sel = selection_.Current();
+    if (sel.Empty())
+        return;
+
+    const Point q = ClampToSelection(p);
+    const unsigned dpi = static_cast<unsigned>(SelectionDpi() + 0.5);
+    const float fontSize = static_cast<float>(annotate::DipToPx(annotate::kFontSizeDip[style_.fontSize], dpi));
+    const double scale = ScaleFor(sel);
+
+    const int width = (std::max)(static_cast<int>(60.0 * scale), 20);
+    const int height = static_cast<int>(fontSize * 1.3f) + 4;   // 单行高度，物理像素
+
+    // 初始宽度也不超出选区右边
+    const int available = sel.Right() - q.x;
+    const int initialWidth = available > 0 && width > available ? available : width;
+
+    // 多行、无边框、白底（WM_CTLCOLOREDIT 提供颜色），Enter 换行
+    HWND edit = CreateWindowExW(
+        0, L"EDIT", L"",
+        WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL | ES_NOHIDESEL,
+        q.x, q.y, initialWidth, height, hwnd_,
+        reinterpret_cast<HMENU>(static_cast<INT_PTR>(kTextEditId)),
+        instance_, nullptr);
+    if (!edit)
+    {
+        const DWORD error = GetLastError();
+        log::ErrorW(L"创建文字输入框失败，错误码 " + std::to_wstring(error));
+        ShowTopHint(kTextEditFailText);
+        return;
+    }
+
+    // 字号为物理像素；CreateFontW 的 height 传负值表示字符高度
+    HFONT font = CreateFontW(-static_cast<int>(std::lround(fontSize)), 0, 0, 0, FW_NORMAL,
+                             FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                             CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                             DEFAULT_PITCH | FF_DONTCARE, L"Microsoft YaHei UI");
+    if (!font)
+    {
+        const DWORD error = GetLastError();
+        log::ErrorW(L"创建文字输入框字体失败，错误码 " + std::to_wstring(error));
+        DestroyWindow(edit);
+        ShowTopHint(kTextEditFailText);
+        return;
+    }
+
+    SendMessageW(edit, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+
+    // 子类化以拦截 ESC / Ctrl+Enter，并把 this 挂到控件上
+    SetLastError(0);
+    const LONG_PTR previousData =
+        SetWindowLongPtrW(edit, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+    if (previousData == 0 && GetLastError() != 0)
+    {
+        const DWORD error = GetLastError();
+        log::ErrorW(L"文字输入框挂接实例失败，错误码 " + std::to_wstring(error));
+        DeleteObject(font);
+        DestroyWindow(edit);
+        ShowTopHint(kTextEditFailText);
+        return;
+    }
+
+    SetLastError(0);
+    const LONG_PTR previous =
+        SetWindowLongPtrW(edit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&OverlayWindow::EditProc));
+    if (previous == 0 && GetLastError() != 0)
+    {
+        const DWORD error = GetLastError();
+        log::ErrorW(L"文字输入框子类化失败，错误码 " + std::to_wstring(error));
+        DeleteObject(font);
+        DestroyWindow(edit);
+        ShowTopHint(kTextEditFailText);
+        return;
+    }
+
+    edit_ = edit;
+    editProc_ = reinterpret_cast<WNDPROC>(previous);
+    editFont_ = font;
+    editPos_ = annotate::PointF{static_cast<float>(q.x), static_cast<float>(q.y)};
+    editFontPx_ = fontSize;
+    editColor_ = style_.color;
+
+    SetFocus(edit_);
+    RequestPaint(true);
+}
+
+void OverlayWindow::CommitText()
+{
+    if (!edit_)
+        return;
+
+    std::wstring text;
+    const int length = GetWindowTextLengthW(edit_);
+    if (length > 0)
+    {
+        std::vector<wchar_t> buffer(static_cast<size_t>(length) + 1, L'\0');
+        const int copied = GetWindowTextW(edit_, buffer.data(), length + 1);
+        if (copied > 0)
+            text.assign(buffer.data(), static_cast<size_t>(copied));
+    }
+
+    const annotate::PointF pos = editPos_;
+    const float fontSize = editFontPx_;
+    const uint32_t color = editColor_;
+    DestroyEditControl();
+
+    // EDIT 返回 CRLF；标注内部统一用 LF
+    std::wstring normalized;
+    normalized.reserve(text.size());
+    for (wchar_t ch : text)
+    {
+        if (ch != L'\r')
+            normalized.push_back(ch);
+    }
+
+    bool meaningful = false;
+    for (wchar_t ch : normalized)
+    {
+        if (!std::iswspace(static_cast<wint_t>(ch)) && ch != 0x3000)
+        {
+            meaningful = true;
+            break;
+        }
+    }
+
+    if (meaningful)
+    {
+        annotate::Annotation a;
+        a.type = annotate::Tool::Text;
+        a.text = normalized;
+        a.fontSize = fontSize;      // 物理像素
+        a.color = color;            // 0xRRGGBB
+        a.textPos = pos;
+        annotations_.Push(a);
+        selection_.SetLocked(!annotations_.Empty());
+        SyncToolbar();
+    }
+
+    if (hwnd_)
+        SetFocus(hwnd_);
+    RequestPaint(true);
+}
+
+void OverlayWindow::DestroyEditControl()
+{
+    if (edit_)
+    {
+        // 还原窗口过程后再销毁，避免销毁过程中再进入子类化过程
+        if (editProc_)
+            SetWindowLongPtrW(edit_, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(editProc_));
+        DestroyWindow(edit_);
+        edit_ = nullptr;
+    }
+    if (editFont_)
+    {
+        DeleteObject(editFont_);
+        editFont_ = nullptr;
+    }
+    editProc_ = nullptr;
+    editPos_ = annotate::PointF{};
+    editFontPx_ = 0.0f;
+    editColor_ = 0;
+}
+
+void OverlayWindow::ResizeEdit()
+{
+    if (!edit_ || !editFont_)
+        return;
+
+    const Rect sel = selection_.Current();
+    if (sel.Empty())
+        return;
+
+    std::wstring text;
+    const int length = GetWindowTextLengthW(edit_);
+    if (length > 0)
+    {
+        std::vector<wchar_t> buffer(static_cast<size_t>(length) + 1, L'\0');
+        const int copied = GetWindowTextW(edit_, buffer.data(), length + 1);
+        if (copied > 0)
+            text.assign(buffer.data(), static_cast<size_t>(copied));
+    }
+
+    HDC dc = GetDC(edit_);
+    if (!dc)
+    {
+        log::WarnW(L"文字输入框测量失败：无法取得设备上下文，宽度保持不变");
+        return;
+    }
+
+    HGDIOBJ oldFont = SelectObject(dc, editFont_);
+    int maxWidth = 0;
+    int lines = 1;
+    bool measured = true;
+    size_t begin = 0;
+    for (;;)
+    {
+        const size_t end = text.find(L'\n', begin);
+        std::wstring line = text.substr(begin, end == std::wstring::npos ? std::wstring::npos : end - begin);
+        if (!line.empty() && line.back() == L'\r')
+            line.pop_back();
+
+        SIZE size{};
+        if (!GetTextExtentPoint32W(dc, line.c_str(), static_cast<int>(line.size()), &size))
+            measured = false;
+        else if (size.cx > maxWidth)
+            maxWidth = size.cx;
+
+        if (end == std::wstring::npos)
+            break;
+        begin = end + 1;
+        ++lines;
+    }
+    if (oldFont)
+        SelectObject(dc, oldFont);
+    else
+        log::WarnW(L"文字输入框测量失败：无法选入字体，宽度按已测得内容估算");
+    ReleaseDC(edit_, dc);
+
+    if (!measured)
+        log::WarnW(L"文字输入框部分行测量失败，宽度按已测得内容估算");
+
+    const double scale = ScaleFor(sel);
+    const int padding = static_cast<int>(12.0 * scale);   // 光标与右边距，物理像素
+    int width = (std::max)(static_cast<int>(60.0 * scale), maxWidth + padding);
+
+    // 不超出选区右边
+    const int available = sel.Right() - static_cast<int>(editPos_.x);
+    if (available > 0 && width > available)
+        width = available;
+    if (width < 1)
+        width = 1;
+
+    // 行高 1.3 × 字号 + 4 px（同 demo）
+    const int height = static_cast<int>(std::lround(static_cast<double>(lines) * editFontPx_ * 1.3)) + 4;
+
+    if (!SetWindowPos(edit_, nullptr, static_cast<int>(editPos_.x), static_cast<int>(editPos_.y),
+                      width, height, SWP_NOZORDER | SWP_NOACTIVATE))
+        log::WarnW(L"调整文字输入框大小失败，错误码 " + std::to_wstring(GetLastError()));
+}
+
+LRESULT CALLBACK OverlayWindow::EditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    OverlayWindow* self = reinterpret_cast<OverlayWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (self)
+        return self->HandleEditMessage(hwnd, msg, wp, lp);
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+LRESULT OverlayWindow::HandleEditMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    switch (msg)
+    {
+    case WM_GETDLGCODE:
+        return DLGC_WANTALLKEYS | DLGC_WANTARROWS | DLGC_WANTCHARS;
+
+    case WM_KEYDOWN:
+    {
+        const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+        // ESC、Ctrl+Enter 提交；单独 Enter 换行；Ctrl+Z 交给编辑框
+        if (wp == VK_ESCAPE || (ctrl && wp == VK_RETURN))
+        {
+            CommitText();
+            return 0;
+        }
+        break;
+    }
+
+    case WM_CHAR:
+        // 吞掉 ESC 与 Ctrl+Enter 产生的字符，避免提示音
+        if (wp == 27 || ((wp == L'\r' || wp == L'\n') && (GetKeyState(VK_CONTROL) & 0x8000) != 0))
+            return 0;
+        break;
+
+    default:
+        break;
+    }
+
+    if (editProc_)
+        return CallWindowProcW(editProc_, hwnd, msg, wp, lp);
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
 void OverlayWindow::DoCopy()
 {
+    CommitText();   // 复制前提交正在编辑的文字，让它进入导出
+
     if (selection_.Mode() != SelMode::Adjust)
         return;
 
@@ -692,6 +1176,8 @@ void OverlayWindow::DoCopy()
 
 void OverlayWindow::DoSave()
 {
+    CommitText();   // 保存前提交正在编辑的文字
+
     if (selection_.Mode() != SelMode::Adjust)
         return;
 
@@ -855,7 +1341,22 @@ void OverlayWindow::Draw(ID2D1HwndRenderTarget* target)
         target->PushAxisAlignedClip(ToRectF(sel), D2D1_ANTIALIAS_MODE_ALIASED);
         annotate::DrawAll(target, d2d_, annotations_.Items());
         if (drawing_)
+        {
             annotate::DrawAnnotation(target, d2d_, drafting_);
+
+            // 框选马赛克拖动中：额外画白色虚线外框，松开后不保留
+            if (drafting_.type == annotate::Tool::Mosaic && mosaicMode_ == annotate::MosaicMode::Box)
+            {
+                if (ID2D1SolidColorBrush* white = d2d_.Brush(kWhite))
+                {
+                    const float l = drafting_.p1.x < drafting_.p2.x ? drafting_.p1.x : drafting_.p2.x;
+                    const float t = drafting_.p1.y < drafting_.p2.y ? drafting_.p1.y : drafting_.p2.y;
+                    const float r = drafting_.p1.x < drafting_.p2.x ? drafting_.p2.x : drafting_.p1.x;
+                    const float b = drafting_.p1.y < drafting_.p2.y ? drafting_.p2.y : drafting_.p1.y;
+                    DrawDashedRect(d2d_, target, D2D1_RECT_F{l, t, r, b}, white);
+                }
+            }
+        }
         target->PopAxisAlignedClip();
         target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
 
@@ -954,6 +1455,18 @@ void OverlayWindow::Draw(ID2D1HwndRenderTarget* target)
         target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
     }
 
+    // 7b. 属性栏：工具选中时贴在工具栏上方 / 下方（demo showBars）
+    if (StyleBarShown())
+    {
+        const ui::StyleBarMetrics metrics = StyleMetricsFor(sel);
+        const ui::ToolbarLayout toolbar = ToolbarLayoutFor(sel, ToolbarMetricsFor(sel));
+        styleBarRect_ = StyleBarRectFor(sel, toolbar, metrics);
+
+        target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        styleBarView_.Draw(d2d_, target, styleItems_, metrics, styleBarRect_, ScaleFor(sel));
+        target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+    }
+
     // 8. 提示条：未开始框选时的操作提示；复制失败的提示（3 秒）
     const Point center{screen_.w / 2, 0};
     if (selection_.Mode() == SelMode::Idle)
@@ -1042,6 +1555,13 @@ LRESULT OverlayWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
 
     case WM_KEYDOWN:
+        // 文字编辑中：ESC 只提交、不退出会话，其余快捷键暂停（编辑框自己处理 Enter / Ctrl+C / Ctrl+Z）
+        if (edit_)
+        {
+            if (wp == VK_ESCAPE)
+                CommitText();
+            return 0;
+        }
         if (wp == VK_ESCAPE)
         {
             Finish(EndReason::Cancelled);
@@ -1064,6 +1584,26 @@ LRESULT OverlayWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 DoSave();
         }
         return 0;
+
+    case WM_COMMAND:
+        // 文字输入框内容变化：宽度随内容增长
+        if (LOWORD(wp) == kTextEditId && HIWORD(wp) == EN_CHANGE && edit_)
+        {
+            ResizeEdit();
+            return 0;
+        }
+        break;
+
+    case WM_CTLCOLOREDIT:
+    {
+        // 文字颜色 = 当前样式颜色（0xRRGGBB）；背景白色（接口允许白底）
+        HDC dc = reinterpret_cast<HDC>(wp);
+        SetTextColor(dc, RGB(static_cast<BYTE>((editColor_ >> 16) & 0xFF),
+                             static_cast<BYTE>((editColor_ >> 8) & 0xFF),
+                             static_cast<BYTE>(editColor_ & 0xFF)));
+        SetBkColor(dc, RGB(255, 255, 255));
+        return reinterpret_cast<LRESULT>(GetStockObject(WHITE_BRUSH));
+    }
 
     case WM_PAINT:
         RenderFrame();

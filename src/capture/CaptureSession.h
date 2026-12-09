@@ -7,6 +7,7 @@
 #include "capture/Geometry.h"
 #include "capture/Monitor.h"
 #include "capture/ScreenShot.h"
+#include "settings/Settings.h"
 #include "util/Clipboard.h"
 #include "util/SaveDialog.h"
 
@@ -27,10 +28,13 @@ public:
         util::ISaveDialog* saveDialog = nullptr;
     };
     // 阻塞运行模态消息循环直到会话结束；source / monitors / services 可注入，省略即用系统实现。
+    // settings 非空时读取标注样式，会话结束样式有变化则保存（nullptr = 不读不写，测试用）。
     // 接口原文是 Run(inst, source, monitors = nullptr, services = {})；Services 带默认成员初始值，
     // GCC 不允许在类内部把它用作默认实参，因此拆成两个重载，可用的调用形式不变。
-    static Outcome Run(HINSTANCE inst, IScreenSource& source, IMonitorProvider* monitors = nullptr);
-    static Outcome Run(HINSTANCE inst, IScreenSource& source, IMonitorProvider* monitors, Services services);
+    static Outcome Run(HINSTANCE inst, IScreenSource& source, IMonitorProvider* monitors = nullptr,
+                       settings::Settings* settings = nullptr);
+    static Outcome Run(HINSTANCE inst, IScreenSource& source, IMonitorProvider* monitors,
+                       Services services, settings::Settings* settings = nullptr);
     static bool IsRunning();                             // 串行锁：运行中再次调用 Run 直接返回 Failed
 };
 

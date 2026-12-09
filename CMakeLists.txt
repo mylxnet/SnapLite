@@ -60,6 +60,7 @@ set(SNAPLITE_CORE_SOURCES
     src/capture/Selection.cpp
     src/ui/OverlayLayout.cpp
     src/ui/Toolbar.cpp
+    src/ui/StyleBar.cpp
     src/capture/Monitor.cpp
     src/capture/ScreenShot.cpp
     src/annotate/Style.cpp
@@ -78,6 +79,7 @@ set(SNAPLITE_CORE_SOURCES
 set(SNAPLITE_CAPTURE_SOURCES
     src/ui/D2D.cpp
     src/ui/ToolbarView.cpp
+    src/ui/StyleBarView.cpp
     src/capture/OverlayWindow.cpp
     src/capture/CaptureSession.cpp
 )
@@ -122,6 +124,7 @@ target_link_libraries(SnapLite PRIVATE
     ole32
     uuid
     dbghelp
+    psapi
 )
 
 # 单元测试：同样静态链接，通过 WSL 互操作运行
@@ -134,6 +137,7 @@ add_executable(SnapLite_tests
     test/test_capture.cpp
     test/test_stage2b.cpp
     test/test_stage3a.cpp
+    test/test_stage3b.cpp
     src/app/AutoStart.cpp
     ${SNAPLITE_CORE_SOURCES}
     ${SNAPLITE_CAPTURE_SOURCES}

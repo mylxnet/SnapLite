@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+#include "settings/Settings.h"
+
 namespace snaplite::annotate {
 
 // 标注工具与样式（纯逻辑，不含窗口 / D2D / GDI 调用）
@@ -27,5 +29,9 @@ StyleState Sanitize(StyleState s);
 
 // DIP → 物理像素：px = round(dip * dpi / 96)；dpi == 0 按 96 处理
 int DipToPx(int dip, unsigned dpi);
+
+// 设置 ↔ 样式（3b 样式记忆）；均经过 Sanitize / 取值校验
+StyleState FromSettings(const settings::Settings& s);   // 经 Sanitize
+void ToSettings(const StyleState& style, settings::Settings& s);   // mosaicMode 写 L"brush" / L"box"
 
 } // namespace snaplite::annotate

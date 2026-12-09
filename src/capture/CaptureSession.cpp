@@ -24,13 +24,15 @@ bool CaptureSession::IsRunning()
     return g_running.load();
 }
 
-CaptureSession::Outcome CaptureSession::Run(HINSTANCE inst, IScreenSource& source, IMonitorProvider* monitors)
+CaptureSession::Outcome CaptureSession::Run(HINSTANCE inst, IScreenSource& source, IMonitorProvider* monitors,
+                                            settings::Settings* settings)
 {
-    return Run(inst, source, monitors, Services{});
+    return Run(inst, source, monitors, Services{}, settings);
 }
 
 CaptureSession::Outcome CaptureSession::Run(HINSTANCE inst, IScreenSource& source,
-                                            IMonitorProvider* monitors, Services services)
+                                            IMonitorProvider* monitors, Services services,
+                                            settings::Settings* settings)
 {
     Outcome outcome{};
     outcome.result = Result::Failed;
@@ -73,7 +75,8 @@ CaptureSession::Outcome CaptureSession::Run(HINSTANCE inst, IScreenSource& sourc
 
     // 3. 遮罩窗口 + 模态循环；复制和保存在遮罩窗口内完成，作用域结束即释放全屏位图和 D2D 资源
     {
-        OverlayWindow overlay(inst, std::move(shot), vs, monitorList, services.clipboard, services.saveDialog);
+        OverlayWindow overlay(inst, std::move(shot), vs, monitorList, services.clipboard, services.saveDialog,
+                              settings);
         if (!overlay.Create())
         {
             outcome.error = L"初始化遮罩窗口失败";
@@ -82,6 +85,14 @@ CaptureSession::Outcome CaptureSession::Run(HINSTANCE inst, IScreenSource& sourc
 
         overlay.Run();
         overlaySelection = overlay.Selection();
+
+        // 样式记忆：属性栏改动已写回内存设置，这里只在确有变化时落盘；失败只记日志
+        if (settings && overlay.StyleChanged())
+        {
+            if (!settings::Save(*settings))
+                log::WarnW(L"标注样式保存失败，本次会话的样式只在内存中生效");
+        }
+
         switch (overlay.Reason())
         {
         case OverlayWindow::EndReason::Copied:

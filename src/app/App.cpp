@@ -175,7 +175,7 @@ void App::StartCapture()
 
     capture::GdiScreenSource source;
     const capture::CaptureSession::Outcome outcome =
-        capture::CaptureSession::Run(instance_, source);
+        capture::CaptureSession::Run(instance_, source, nullptr, &settings_);
 
     switch (outcome.result)
     {
