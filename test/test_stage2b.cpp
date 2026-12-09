@@ -34,11 +34,10 @@ TEST_CASE("Toolbar：默认工具栏 15 项，顺序与置灰项")
     CHECK(items[8].separator);
     CHECK(items[11].separator);
 
-    // 撤销、识别、二维码置灰，其余按钮可用
+    // 撤销置灰；识别 / 二维码在阶段 4b 起改为可用（stage4b P3）
     for (size_t i = 0; i < items.size(); ++i)
     {
-        const bool greyed = items[i].id == ToolId::Undo || items[i].id == ToolId::Ocr ||
-                            items[i].id == ToolId::Qr;
+        const bool greyed = items[i].id == ToolId::Undo;
         CHECK(items[i].enabled == !greyed);
     }
     CHECK(std::wstring(items[12].tooltip) == L"保存 (Ctrl+S)");

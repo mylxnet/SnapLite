@@ -56,7 +56,7 @@ TEST_CASE("T-TB-03 DefaultToolbar — 分隔线位置：6、8、11" * doctest::t
     CHECK(items[11].id == ToolId::Sep3);
 }
 
-TEST_CASE("T-TB-04 DefaultToolbar — 2b 置灰项 Undo/Ocr/Qr enabled=false" * doctest::test_suite("Toolbar::DefaultToolbar"))
+TEST_CASE("T-TB-04 DefaultToolbar — 阶段 4b 后 Undo/Ocr/Qr 可用" * doctest::test_suite("Toolbar::DefaultToolbar"))
 {
     auto items = DefaultToolbar();
     // 找 Undo、Ocr、Qr
@@ -67,15 +67,16 @@ TEST_CASE("T-TB-04 DefaultToolbar — 2b 置灰项 Undo/Ocr/Qr enabled=false" * 
     REQUIRE(find(ToolId::Undo));
     REQUIRE(find(ToolId::Ocr));
     REQUIRE(find(ToolId::Qr));
+    // 阶段 4b 改为：Ocr / Qr 启用；Undo 仍置灰（无历史时）
+    CHECK(find(ToolId::Ocr)->enabled  == true);
+    CHECK(find(ToolId::Qr)->enabled   == true);
     CHECK(find(ToolId::Undo)->enabled == false);
-    CHECK(find(ToolId::Ocr)->enabled  == false);
-    CHECK(find(ToolId::Qr)->enabled   == false);
 
     // 确认 Save/Cancel/Copy 是启用的
     CHECK(find(ToolId::Save)->enabled   == true);
     CHECK(find(ToolId::Cancel)->enabled == true);
     CHECK(find(ToolId::Copy)->enabled   == true);
-    // 标注工具（2b 只显示）也要启用
+    // 标注工具也要启用
     CHECK(find(ToolId::Rect)->enabled   == true);
     CHECK(find(ToolId::Arrow)->enabled  == true);
 }

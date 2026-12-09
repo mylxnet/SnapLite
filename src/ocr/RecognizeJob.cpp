@@ -44,7 +44,8 @@ void RecognizeJob::Cancel()
 void RecognizeJob::PostProgress(const Progress& progress)
 {
     auto* copy = new Progress(progress);
-    if (!PostMessageW(hwnd_, msgProgress_, 0, reinterpret_cast<LPARAM>(copy)))
+    // WPARAM 带 token，接收方可据此丢弃过期任务的进度（接口只约定了 LPARAM）
+    if (!PostMessageW(hwnd_, msgProgress_, static_cast<WPARAM>(token_), reinterpret_cast<LPARAM>(copy)))
         delete copy; // 窗口已销毁，没人接收
 }
 

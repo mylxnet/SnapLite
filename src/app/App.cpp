@@ -185,6 +185,9 @@ void App::StartCapture()
     case capture::CaptureSession::Result::Saved:
         tray_.ShowBalloon(L"SnapLite", L"已保存：" + outcome.savedPath);
         break;
+    case capture::CaptureSession::Result::PanelDone:
+        tray_.ShowBalloon(L"SnapLite", outcome.notice);
+        break;
     case capture::CaptureSession::Result::Failed:
         tray_.ShowBalloon(L"SnapLite", L"截图失败");
         break;

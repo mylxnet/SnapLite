@@ -16,12 +16,13 @@ namespace snaplite::capture {
 class CaptureSession {
 public:
     // Confirmed 是 2a 的结果（Enter 确认）；2b 起 Enter 改为复制，不再出现，保留枚举值兼容
-    enum class Result { Cancelled, Confirmed, Failed, Copied, Saved };
+    enum class Result { Cancelled, Confirmed, Failed, Copied, Saved, PanelDone };
     struct Outcome {                                     // selection 为截图坐标
-        Result result;
+        Result result = Result::Cancelled;
         Rect selection;
         std::wstring savedPath;                          // Saved 时的完整路径
         std::wstring error;                              // Failed 的原因
+        std::wstring notice;                             // PanelDone 时的托盘提示
     };
     struct Services {                                    // 全部可为 nullptr = 系统实现
         util::IClipboard* clipboard = nullptr;

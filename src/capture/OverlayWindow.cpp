@@ -12,6 +12,7 @@
 #include "annotate/Exporter.h"
 #include "annotate/Renderer.h"
 #include "ui/OverlayLayout.h"
+#include "ui/ResultPanel.h"
 #include "util/ImageCodec.h"
 #include "util/Logger.h"
 
@@ -34,11 +35,20 @@ constexpr const wchar_t* kCopyFailText = L"剪贴板被占用，复制失败，�
 constexpr const wchar_t* kSaveFailText = L"无法打开保存对话框，请查看日志";
 constexpr const wchar_t* kComposeFailText = L"生成截图失败，请查看日志";
 constexpr const wchar_t* kTextEditFailText = L"无法创建文字输入框";
+constexpr const wchar_t* kPanelFailText = L"无法打开识别结果面板，请查看日志";
 
 constexpr int kTextEditId = 101;        // 子 EDIT 控件 ID（WM_COMMAND 区分用）
 
 constexpr UINT_PTR kTooltipTimer = 1;   // 悬停 400 ms 后显示提示
 constexpr UINT_PTR kCopyHintTimer = 2;   // 复制失败提示显示 3 秒
+
+// 识别任务回投消息（RecognizeJob::Start 的参数）
+constexpr UINT kMsgJobDone = WM_APP + 101;
+constexpr UINT kMsgJobProgress = WM_APP + 102;
+
+// 结果面板阴影（与工具栏 / 属性栏一致的 4 层叠加）
+const D2D1_COLOR_F kPanelShadow{0.0f, 0.0f, 0.0f, 0.07f};
+constexpr int kPanelShadowLayers = 4;
 
 // 遮罩顶部居中的深色提示条
 void DrawTopHint(ui::D2DContext& d2d, ID2D1HwndRenderTarget* target, const wchar_t* text, double scale, int screenW)
@@ -211,8 +221,8 @@ bool OverlayWindow::Create()
 
     // WS_POPUP + 置顶工具窗口，覆盖虚拟屏的物理像素矩形
     hwnd_ = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, kWindowClass, L"SnapLite 截图",
-                            WS_POPUP, virtualRect_.x, virtualRect_.y, virtualRect_.w, virtualRect_.h,
-                            nullptr, nullptr, instance_, this);
+                            WS_POPUP | WS_CLIPCHILDREN, virtualRect_.x, virtualRect_.y,
+                            virtualRect_.w, virtualRect_.h, nullptr, nullptr, instance_, this);
     if (!hwnd_)
     {
         log::ErrorW(L"创建遮罩窗口失败，错误码 " + std::to_wstring(GetLastError()));
@@ -294,6 +304,15 @@ void OverlayWindow::Run()
 
 void OverlayWindow::Shutdown()
 {
+    // 识别任务与结果面板：先请求停止并 join，再销毁面板，避免回调用到已销毁窗口
+    if (job_)
+    {
+        job_->Cancel();
+        job_.reset();
+    }
+    ++jobToken_;
+    panel_.reset();
+
     // 会话结束：编辑框未提交的内容随会话丢弃
     DestroyEditControl();
     mosaic_.reset();
@@ -363,6 +382,11 @@ void OverlayWindow::OnMouseDown(Point p, bool doubleClick)
     // 文字编辑中点击编辑框外：先提交；点击编辑框本身时消息由 EDIT 自己处理，不会到这里
     if (edit_)
         CommitText();
+
+    // 面板打开时，在遮罩上按下（拖动选区 / 重新框选）即关闭面板并取消任务；
+    // 点在面板上属于子窗口消息，不会到这里
+    if (panel_ && panel_->Visible())
+        CloseResultPanel(true);
 
     // 鼠标在属性栏上：只处理属性栏点击，不影响选区和绘制
     int styleIndex = -1;
@@ -663,10 +687,20 @@ void OverlayWindow::TriggerTool(int index)
     SyncToolbar();
     const ui::ToolItem& item = tools_[static_cast<size_t>(index)];
     if (!item.enabled)
-        return;   // 识别 / 二维码在本阶段置灰
+        return;   // 禁用按钮不响应
+
+    // 识别按钮自己会先关旧面板；其余按钮（保存 / 取消 / 标注等）先关掉结果面板
+    if (item.id != ui::ToolId::Ocr && item.id != ui::ToolId::Qr && panel_)
+        CloseResultPanel(true);
 
     switch (item.id)
     {
+    case ui::ToolId::Ocr:
+        StartRecognition(ocr::JobKind::Ocr);
+        break;
+    case ui::ToolId::Qr:
+        StartRecognition(ocr::JobKind::Qr);
+        break;
     case ui::ToolId::Save:
         DoSave();
         break;
@@ -1226,6 +1260,191 @@ void OverlayWindow::DoSave()
     MessageBoxW(hwnd_, (L"保存失败：" + error).c_str(), L"SnapLite", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
 }
 
+void OverlayWindow::StartRecognition(ocr::JobKind kind)
+{
+    CommitText();   // 正在编辑的文字先提交，避免识别时界面状态不一致
+
+    if (selection_.Mode() != SelMode::Adjust)
+        return;
+    const Rect sel = selection_.Current();
+    if (sel.Empty())
+        return;
+
+    // 再点识别 / 二维码：关闭旧面板、取消旧任务，token 递增使旧结果失效
+    CloseResultPanel(true);
+    const unsigned token = ++jobToken_;
+
+    const MonitorDesc* monitor = MonitorForRect(monitors_, sel);
+    const double scale = ScaleFor(sel);
+
+    panel_ = std::make_unique<ui::ResultPanelView>();
+    panel_->SetClipboard(clipboard_);
+    panel_->SetOnNotice([this](const wchar_t* text) { ShowTopHint(text); });
+    panel_->SetOnMoved([this](Rect oldRect, Rect newRect) {
+        // 只重绘新旧面板周围的阴影，避免拖动时整屏刷新
+        const int pad = static_cast<int>(std::lround(16.0 * ScaleFor(newRect)));
+        RECT oldBox{oldRect.x - pad, oldRect.y - pad, oldRect.Right() + pad, oldRect.Bottom() + pad};
+        RECT newBox{newRect.x - pad, newRect.y - pad, newRect.Right() + pad, newRect.Bottom() + pad};
+        if (hwnd_)
+        {
+            InvalidateRect(hwnd_, &oldBox, FALSE);
+            InvalidateRect(hwnd_, &newBox, FALSE);
+        }
+    });
+
+    std::wstring error;
+    if (!panel_->Create(hwnd_, instance_, scale, &error))
+    {
+        // 失败可见：面板建不出来时用遮罩顶部提示，不静默启动识别
+        log::ErrorW(L"创建识别结果面板失败：" + error);
+        panel_.reset();
+        ShowTopHint(kPanelFailText);
+        return;
+    }
+    panel_->SetMaxHeight(monitor ? monitor->work.h : screen_.h);
+    panel_->ShowBusy(kind == ocr::JobKind::Qr ? ui::ResultPanelView::Kind::Qr
+                                             : ui::ResultPanelView::Kind::Text,
+                     L"");
+    PlacePanel(true);
+    InvalidatePanelShadow();
+
+    // 识别输入一律是原图选区（不含标注）
+    const Image input = Crop(shot_, sel);
+    if (input.Empty())
+    {
+        log::ErrorW(L"识别失败：选区裁剪结果为空");
+        panel_->ShowError(kind == ocr::JobKind::Qr ? ui::ResultPanelView::Kind::Qr
+                                                   : ui::ResultPanelView::Kind::Text,
+                          L"选区内容为空，无法识别");
+        PlacePanel(false);
+        return;
+    }
+
+    const settings::Settings current = settings_ ? *settings_ : settings::Settings{};
+
+    job_ = std::make_unique<ocr::RecognizeJob>();
+    job_->Start(hwnd_, kMsgJobDone, kMsgJobProgress, token, kind, input, current, nullptr);
+
+    log::InfoW(kind == ocr::JobKind::Ocr ? L"开始识别文字" : L"开始识别二维码");
+}
+
+void OverlayWindow::CloseResultPanel(bool cancelJob)
+{
+    if (job_)
+    {
+        if (cancelJob)
+            job_->Cancel();
+        job_.reset();   // 析构时 join，避免线程还在写成员
+    }
+    ++jobToken_;        // 之后完成的结果一律丢弃
+
+    if (panel_)
+    {
+        panel_.reset();   // 销毁子窗口与系统控件
+        if (hwnd_)
+            InvalidateRect(hwnd_, nullptr, FALSE);   // 擦掉面板背后的阴影
+    }
+}
+
+void OverlayWindow::PlacePanel(bool force)
+{
+    if (!panel_ || !panel_->Visible())
+        return;
+
+    const Size size = panel_->PixelSize();
+    Rect rect{};
+    if (!force && panel_->Moved())
+    {
+        // 拖动过：保持左上角，只按新内容调整高度
+        const Rect current = panel_->Rect();
+        rect = Rect{current.x, current.y, size.w, size.h};
+    }
+    else
+    {
+        const Rect sel = selection_.Current();
+        const MonitorDesc* monitor = MonitorForRect(monitors_, sel);
+        const Rect work = monitor ? monitor->work : screen_;
+        const unsigned dpi = monitor ? monitor->dpi : 96u;
+        const int gap = static_cast<int>(std::lround(8.0 * dpi / 96.0));
+        rect = ui::PlaceResultPanel(sel, size, work, gap);
+    }
+    panel_->Place(rect);
+}
+
+void OverlayWindow::OnJobResult(std::unique_ptr<ocr::JobResult> result)
+{
+    if (!result)
+        return;
+    if (result->token != jobToken_ || !panel_)
+    {
+        log::InfoW(L"丢弃过期的识别结果（token " + std::to_wstring(result->token) + L"）");
+        return;
+    }
+
+    if (result->kind == ocr::JobKind::Ocr)
+    {
+        if (!result->ocr.ok && result->ocr.error == L"已取消")
+            return;   // 用户已取消：不弹错误
+        if (result->ocr.ok)
+            panel_->ShowText(result->ocr);
+        else
+            panel_->ShowError(ui::ResultPanelView::Kind::Text, result->ocr.error);
+    }
+    else
+    {
+        // 二维码任务没有单独的 ok 标志：error 非空才是失败
+        if (!result->ocr.error.empty())
+        {
+            if (result->ocr.error == L"已取消")
+                return;
+            panel_->ShowError(ui::ResultPanelView::Kind::Qr, result->ocr.error);
+        }
+        else
+        {
+            panel_->ShowQr(result->qr);
+        }
+    }
+
+    PlacePanel(false);
+    InvalidatePanelShadow();
+}
+
+void OverlayWindow::InvalidatePanelShadow()
+{
+    if (hwnd_)
+        InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void OverlayWindow::DrawPanelShadow(ID2D1HwndRenderTarget* target)
+{
+    if (!panel_ || !panel_->Visible())
+        return;
+
+    const Rect rect = panel_->Rect();
+    if (rect.Empty())
+        return;
+
+    const float scale = static_cast<float>(ScaleFor(rect));
+    const float radius = 6.0f * scale;   // 圆角半径（物理像素），不是直径
+    ID2D1SolidColorBrush* shadow = d2d_.Brush(kPanelShadow);
+    if (!shadow)
+        return;
+
+    target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    for (int i = kPanelShadowLayers; i >= 1; --i)
+    {
+        // grow / drop 均为物理像素
+        const float grow = 3.0f * scale * static_cast<float>(i);
+        const float drop = 1.5f * scale * static_cast<float>(i);
+        const D2D1_RECT_F box{static_cast<float>(rect.x) - grow,
+                              static_cast<float>(rect.y) - grow + drop,
+                              static_cast<float>(rect.Right()) + grow,
+                              static_cast<float>(rect.Bottom()) + grow + drop};
+        target->FillRoundedRectangle(D2D1_ROUNDED_RECT{box, radius + grow, radius + grow}, shadow);
+    }
+    target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+}
+
 void OverlayWindow::OnTimer(UINT_PTR id)
 {
     if (id == kTooltipTimer)
@@ -1473,6 +1692,9 @@ void OverlayWindow::Draw(ID2D1HwndRenderTarget* target)
         DrawTopHint(d2d_, target, kHintText, ScaleFor(Rect{center.x, center.y, 1, 1}), screen_.w);
     else if (copyHintVisible_)
         DrawTopHint(d2d_, target, hintText_ ? hintText_ : kCopyFailText, ScaleFor(Rect{center.x, center.y, 1, 1}), screen_.w);
+
+    // 9. 结果面板阴影：面板是子窗口，由自己绘制；遮罩只画它背后的阴影
+    DrawPanelShadow(target);
 }
 
 // ============ 窗口过程 ============
@@ -1564,7 +1786,11 @@ LRESULT OverlayWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         if (wp == VK_ESCAPE)
         {
-            Finish(EndReason::Cancelled);
+            // 面板打开时 ESC 只关面板，不退出截图会话
+            if (panel_ && panel_->Visible())
+                CloseResultPanel(true);
+            else
+                Finish(EndReason::Cancelled);
         }
         else if (selection_.Mode() == SelMode::Adjust)
         {
@@ -1591,6 +1817,49 @@ LRESULT OverlayWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         {
             ResizeEdit();
             return 0;
+        }
+        break;
+
+    case kMsgJobDone:
+    {
+        // 接收方负责 delete：指针转成 unique_ptr，异常路径也不会泄漏
+        std::unique_ptr<ocr::JobResult> result(reinterpret_cast<ocr::JobResult*>(lp));
+        OnJobResult(std::move(result));
+        return 0;
+    }
+
+    case kMsgJobProgress:
+    {
+        std::unique_ptr<ocr::Progress> progress(reinterpret_cast<ocr::Progress*>(lp));
+        // WPARAM 为任务 token：过期任务的进度直接丢弃
+        if (progress && static_cast<unsigned>(wp) == jobToken_ && panel_)
+            panel_->ShowProgress(*progress);
+        return 0;
+    }
+
+    case ui::kResultPanelDoneMessage:
+        // 面板里复制 / 打开浏览器成功：结束会话（相当于 ESC），托盘提示由 App 显示
+        doneNotice_ = wp == 1 ? L"文字已复制" : wp == 2 ? L"内容已复制" : L"已在浏览器打开";
+        log::InfoW(L"结果面板操作完成：" + doneNotice_);
+        Finish(EndReason::PanelDone);
+        return 0;
+
+    case ui::kResultPanelCloseMessage:
+        // 面板里的关闭 × / ESC 关面板：由遮罩统一取消任务并销毁面板
+        CloseResultPanel(true);
+        return 0;
+
+    case WM_MOUSEWHEEL:
+        // 滚轮默认发给焦点窗口；鼠标在面板上时转给面板（二维码列表滚动）
+        if (panel_ && panel_->Visible())
+        {
+            POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};   // 屏幕坐标
+            ScreenToClient(hwnd, &pt);
+            if (panel_->Rect().Contains(Point{pt.x, pt.y}))
+            {
+                SendMessageW(panel_->Hwnd(), WM_MOUSEWHEEL, wp, lp);
+                return 0;
+            }
         }
         break;
 

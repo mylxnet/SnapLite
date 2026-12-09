@@ -91,4 +91,7 @@ target_link_libraries(SnapLite_trae_tests PRIVATE
     ole32
     uuid
     dbghelp
+    gdi32
+    user32
+    advapi32
 )

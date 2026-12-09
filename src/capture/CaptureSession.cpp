@@ -104,6 +104,10 @@ CaptureSession::Outcome CaptureSession::Run(HINSTANCE inst, IScreenSource& sourc
             outcome.selection = overlaySelection;
             outcome.savedPath = overlay.SavedPath();
             break;
+        case OverlayWindow::EndReason::PanelDone:
+            outcome.result = Result::PanelDone;
+            outcome.notice = overlay.DoneNotice();
+            break;
         case OverlayWindow::EndReason::Confirmed:
             outcome.result = Result::Confirmed;
             outcome.selection = overlaySelection;

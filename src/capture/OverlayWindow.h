@@ -14,8 +14,10 @@
 #include "capture/Monitor.h"
 #include "capture/ScreenShot.h"
 #include "capture/Selection.h"
+#include "ocr/RecognizeJob.h"
 #include "settings/Settings.h"
 #include "ui/D2D.h"
+#include "ui/ResultPanelView.h"
 #include "ui/StyleBar.h"
 #include "ui/StyleBarView.h"
 #include "ui/Toolbar.h"
@@ -29,7 +31,7 @@ namespace snaplite::capture {
 // 坐标全部是截图坐标（物理像素，原点 = 窗口左上角 = 截图位图 (0,0)）。
 class OverlayWindow {
 public:
-    enum class EndReason { None, Cancelled, Confirmed, Copied, Saved };
+    enum class EndReason { None, Cancelled, Confirmed, Copied, Saved, PanelDone };
 
     // clipboard / saveDialog / settings 为 nullptr 时使用系统实现 / 不读写设置
     OverlayWindow(HINSTANCE instance, Image shot, const VirtualScreen& vs,
@@ -47,6 +49,7 @@ public:
     void Run();
 
     EndReason Reason() const { return reason_; }
+    const std::wstring& DoneNotice() const { return doneNotice_; }   // PanelDone 时托盘提示文字
     Rect Selection() const { return result_; }
     const std::wstring& SavedPath() const { return savedPath_; }
     // 会话期间标注样式是否被属性栏改过（用于结束后决定是否保存设置）
@@ -83,6 +86,14 @@ private:
     void SyncStyleBar();                             // 按当前工具与样式重建属性栏模型
     void DoCopy();      // 复制到剪贴板，成功即结束会话；失败在遮罩顶部提示 3 秒
     void DoSave();      // 另存为，成功即结束会话；取消或失败回到工具栏
+
+    // ---- 识别结果面板（4b）----
+    void StartRecognition(ocr::JobKind kind);        // 关旧面板 / 取消旧任务 → token+1 → 启动新任务
+    void CloseResultPanel(bool cancelJob);           // 取消任务、销毁面板、token+1
+    void PlacePanel(bool initial);                   // 按内容大小定位（拖动过之后不再自动定位）
+    void OnJobResult(std::unique_ptr<ocr::JobResult> result);
+    void InvalidatePanelShadow();                    // 让遮罩重绘面板背后的阴影区域
+    void DrawPanelShadow(ID2D1HwndRenderTarget* target);
 
     // ---- 标注（3a）----
     void SyncToolbar();                              // 撤销可用状态 / 工具选中态
@@ -128,6 +139,7 @@ private:
     bool ended_ = false;
     bool quitPending_ = false;          // 会话期间收到 WM_QUIT：结束后补发
     EndReason reason_ = EndReason::None;
+    std::wstring doneNotice_;
     Rect result_{};               // 结束时的选区（确认 / 复制 / 保存时作为结果）
     std::wstring savedPath_;     // 保存成功时的完整路径
 
@@ -165,6 +177,11 @@ private:
     annotate::PointF editPos_{};         // 文字左上角（截图坐标）
     float editFontPx_ = 0;               // 字号（物理像素）
     uint32_t editColor_ = 0;             // 0xRRGGBB
+
+    // ---- 识别结果面板（4b）----
+    std::unique_ptr<ui::ResultPanelView> panel_;   // 无面板时不创建
+    std::unique_ptr<ocr::RecognizeJob> job_;       // 同一时间只有一个识别任务
+    unsigned jobToken_ = 0;                        // 每次新识别递增，过期结果丢弃
 
     // 上次重绘时的画面状态，用来判断是否需要重绘
     SelMode drawnMode_ = SelMode::Idle;
