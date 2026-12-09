@@ -231,7 +231,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int)
 
     int rc = 1;
     {
-        snaplite::app::App app(hInstance, settings);
+        const bool background = std::wcsstr(GetCommandLineW(), L"--background") != nullptr;
+        snaplite::app::App app(hInstance, settings, background);
         rc = app.Run();
     }
 

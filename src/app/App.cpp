@@ -14,6 +14,11 @@
 #include "util/Logger.h"
 
 namespace snaplite::app {
+
+namespace {
+// 启动后进入框选：投递给自己，等消息循环开始后再执行
+constexpr UINT kStartCaptureMessage = WM_APP + 70;
+} // namespace
 namespace {
 
 constexpr const wchar_t* kWindowClass = L"SnapLiteAppWindow";
@@ -22,8 +27,9 @@ App* g_app = nullptr;
 
 } // namespace
 
-App::App(HINSTANCE instance, const settings::Settings& settings)
-    : instance_(instance),
+App::App(HINSTANCE instance, const settings::Settings& settings, bool background)
+    : background_(background),
+      instance_(instance),
       settings_(settings)
 {
 }
@@ -95,6 +101,10 @@ int App::Run()
 
     log::InfoW(L"SnapLite 已就绪");
 
+    // 双击 exe 启动（非 --background）时直接进入框选；开机自启带 --background，只在托盘待命
+    if (!background_)
+        PostMessageW(hwnd_, kStartCaptureMessage, 0, 0);
+
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0)
     {
@@ -115,8 +125,14 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
     if (msg == GetWakeupMessage())
     {
-        log::InfoW(L"收到第二实例的唤醒消息");
-        OpenSettings();
+        log::InfoW(L"收到第二实例的唤醒消息：进入框选");
+        StartCaptureOrActivateDialog();
+        return 0;
+    }
+
+    if (msg == kStartCaptureMessage)
+    {
+        StartCaptureOrActivateDialog();
         return 0;
     }
 
@@ -130,7 +146,8 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
         if (lp == WM_LBUTTONDBLCLK)
         {
-            OpenSettings();
+            // 双击托盘图标 = 进入框选（用户 2026-12-09 决定），设置从右键菜单打开
+            StartCaptureOrActivateDialog();
         }
         else if (lp == WM_RBUTTONUP)
         {
@@ -337,6 +354,17 @@ void App::ApplySavedSettings(const settings::Settings& saved)
                           settings::HotkeyDisplay(newParsed.def) + L" 已生效");
     else
         tray_.ShowBalloon(L"SnapLite", L"设置已保存");
+}
+
+// 有设置 / 帮助 / 关于窗口开着时切到该窗口（不进入框选，避免盖住正在做的设置）；否则进入框选
+void App::StartCaptureOrActivateDialog()
+{
+    if (CurrentDialogKind() != DialogKind::None)
+    {
+        ActivateCurrentDialog();
+        return;
+    }
+    StartCapture();
 }
 
 void App::StartCapture()

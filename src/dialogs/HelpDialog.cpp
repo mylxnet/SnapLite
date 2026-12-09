@@ -419,6 +419,8 @@ std::vector<std::pair<std::wstring, std::wstring>> HelpRows(const app::HotkeyDef
         {L"Ctrl+Z", L"撤销"},
         {L"ESC", L"关闭结果面板；再按一次退出截图"},
         {L"结果面板「复制」/「在浏览器打开」", L"完成后退出截图"},
+        // 2026-12-09 新增，放在末尾以保持原有顺序
+        {L"双击程序 / 双击托盘图标", L"开始截图"},
     };
 }
 

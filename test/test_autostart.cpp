@@ -63,7 +63,7 @@ TEST_CASE("F4 AutoStart Apply/IsEnabled 使用可替换注册表键")
     REQUIRE(AutoStart::Apply(true));
     CHECK(AutoStart::IsEnabled());
 
-    const std::wstring expected = AutoStart::QuotedExePath();
+    const std::wstring expected = AutoStart::RunCommand();   // 2026-12-09：开机自启带 --background
     wchar_t buffer[2048]{};
     DWORD size = static_cast<DWORD>(sizeof(buffer));
     HKEY key = nullptr;
@@ -77,7 +77,7 @@ TEST_CASE("F4 AutoStart Apply/IsEnabled 使用可替换注册表键")
     CHECK(actual == expected);
     REQUIRE(actual.size() >= 2);
     CHECK(actual.front() == L'"');
-    CHECK(actual.back() == L'"');
+    CHECK(actual.find(L"\" --background") != std::wstring::npos);
 
     // 关闭：删除值
     REQUIRE(AutoStart::Apply(false));

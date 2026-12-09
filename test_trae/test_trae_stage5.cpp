@@ -356,7 +356,7 @@ TEST_CASE("T-HLP-01 HelpRows 共 10 行" * doctest::test_suite("Stage5"))
     auto parsed = snaplite::app::ParseHotkey(L"Control|Shift|O");
     REQUIRE(parsed.ok);
     auto rows = HelpRows(parsed.def);
-    CHECK(rows.size() == 10);
+    CHECK(rows.size() == 11);   // 2026-12-09：新增「双击程序 / 双击托盘图标」行（AWS Quick 同步）
 }
 
 TEST_CASE("T-HLP-02 第一行为传入快捷键的 HotkeyDisplay" * doctest::test_suite("Stage5"))

@@ -13,15 +13,18 @@ namespace snaplite::app {
 class App
 {
 public:
-    App(HINSTANCE instance, const settings::Settings& settings);
+    // background = true：开机自启（--background），启动后只在托盘待命，不进入框选
+    App(HINSTANCE instance, const settings::Settings& settings, bool background = false);
     ~App();
 
     int Run();
 
 private:
+    void StartCaptureOrActivateDialog();   // 双击 exe / 双击托盘 / 唤醒：有对话框则激活，否则进入框选
+    bool background_ = false;
     LRESULT HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     void StartCapture();   // 热键 / 托盘「立即截图」：运行截图会话并按结果弹气泡
-    void OpenSettings();   // 托盘「设置」/ 双击 / 唤醒：模态设置对话框
+    void OpenSettings();   // 托盘右键「设置...」：模态设置对话框
     void OpenHelp();       // 托盘「帮助手册」
     void OpenAbout();      // 托盘「关于」
     void ActivateCurrentDialog();   // 已有窗口时激活并闪烁标题栏（§8.4）

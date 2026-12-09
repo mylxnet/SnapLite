@@ -182,3 +182,7 @@ target_link_libraries(SnapLite_tests PRIVATE
     ole32
     advapi32
 )
+
+# 资源脚本引用的图标 / manifest 变化时重新编译 .rc（windres 不会自动跟踪 .rc 里引用的文件）
+set_source_files_properties(src/res/SnapLite.rc PROPERTIES
+    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/res/app.ico;${CMAKE_CURRENT_SOURCE_DIR}/src/res/app.manifest")

@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="UTF-8"><title>SnapLite 图标方案</title>
+<style>
+body{margin:0;padding:20px 24px;font-family:"Segoe UI","Microsoft YaHei UI",sans-serif;background:#f3f4f6;color:#1f2329}
+h1{font-size:18px;margin:0 0 14px}
+.opt{display:grid;grid-template-columns:120px 1fr;gap:18px;align-items:center;background:#fff;border:1px solid #e3e5e9;border-radius:8px;padding:16px 18px;margin-bottom:12px}
+.opt h2{font-size:15px;margin:0 0 4px}.opt p{margin:0;color:#5b6270;font-size:13px;line-height:1.5}
+.sizes{display:flex;gap:18px;align-items:flex-end;margin-top:12px}
+.sz{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;color:#8a919c}
+.bar{display:flex;gap:10px;margin-top:10px}
+.tb{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:4px;font-size:12px}
+.tb.dark{background:#1b1f27;color:#cfd3da}.tb.light{background:#e9eaee;color:#30343b}
+</style></head><body>
+<h1>SnapLite 图标方案（主色 #4B3FE3，与截图边框一致）</h1>
+
+<svg width="0" height="0" style="position:absolute">
+ <defs>
+  <!-- A：取景框四角 + 中心闪光点 -->
+  <symbol id="A" viewBox="0 0 64 64">
+   <rect x="2" y="2" width="60" height="60" rx="14" fill="#4B3FE3"/>
+   <path d="M16 26V18a2 2 0 0 1 2-2h8M38 16h8a2 2 0 0 1 2 2v8M48 38v8a2 2 0 0 1-2 2h-8M26 48h-8a2 2 0 0 1-2-2v-8" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+   <circle cx="32" cy="32" r="5" fill="#fff"/>
+  </symbol>
+  <!-- B：虚线选区 + 右下角裁剪手柄 -->
+  <symbol id="B" viewBox="0 0 64 64">
+   <rect x="2" y="2" width="60" height="60" rx="14" fill="#4B3FE3"/>
+   <rect x="14" y="14" width="30" height="30" rx="2" fill="none" stroke="#fff" stroke-width="4" stroke-dasharray="6 4"/>
+   <rect x="36" y="36" width="16" height="16" rx="3" fill="#fff"/>
+   <path d="M41 47l6-6M43 47h4v-4" stroke="#4B3FE3" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <!-- C：取景框 + 文字横线（截图 + 识别） -->
+  <symbol id="C" viewBox="0 0 64 64">
+   <rect x="2" y="2" width="60" height="60" rx="14" fill="#4B3FE3"/>
+   <path d="M14 24v-8a2 2 0 0 1 2-2h8M40 14h8a2 2 0 0 1 2 2v8M50 40v8a2 2 0 0 1-2 2h-8M24 50h-8a2 2 0 0 1-2-2v-8" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+   <path d="M23 27h18M23 33h18M23 39h11" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+  </symbol>
+ </defs>
+</svg>
+
+<div class="opt"><svg width="120" height="120"><use href="#A"/></svg>
+ <div><h2>A　取景框 + 快门点</h2><p>四个角表示「框选」，中间的点像相机快门，一看就是截图工具。线条最少，16 px 下最清楚。</p>
+ <div class="sizes"><div class="sz"><svg width="48" height="48"><use href="#A"/></svg>48</div><div class="sz"><svg width="32" height="32"><use href="#A"/></svg>32</div><div class="sz"><svg width="24" height="24"><use href="#A"/></svg>24</div><div class="sz"><svg width="16" height="16"><use href="#A"/></svg>16</div></div>
+ <div class="bar"><div class="tb dark"><svg width="16" height="16"><use href="#A"/></svg>深色任务栏</div><div class="tb light"><svg width="16" height="16"><use href="#A"/></svg>浅色任务栏</div></div></div></div>
+
+<div class="opt"><svg width="120" height="120"><use href="#B"/></svg>
+ <div><h2>B　虚线选区 + 调整手柄</h2><p>对应框选后拖手柄微调的操作，和应用里的选区样式一致。虚线在 16 px 下会糊成实线。</p>
+ <div class="sizes"><div class="sz"><svg width="48" height="48"><use href="#B"/></svg>48</div><div class="sz"><svg width="32" height="32"><use href="#B"/></svg>32</div><div class="sz"><svg width="24" height="24"><use href="#B"/></svg>24</div><div class="sz"><svg width="16" height="16"><use href="#B"/></svg>16</div></div>
+ <div class="bar"><div class="tb dark"><svg width="16" height="16"><use href="#B"/></svg>深色任务栏</div><div class="tb light"><svg width="16" height="16"><use href="#B"/></svg>浅色任务栏</div></div></div></div>
+
+<div class="opt"><svg width="120" height="120"><use href="#C"/></svg>
+ <div><h2>C　取景框 + 文字</h2><p>框里的三行字表示「截图 + 识别文字」，延续原 QuickOcr 的识别定位。16 px 下三条横线偏挤。</p>
+ <div class="sizes"><div class="sz"><svg width="48" height="48"><use href="#C"/></svg>48</div><div class="sz"><svg width="32" height="32"><use href="#C"/></svg>32</div><div class="sz"><svg width="24" height="24"><use href="#C"/></svg>24</div><div class="sz"><svg width="16" height="16"><use href="#C"/></svg>16</div></div>
+ <div class="bar"><div class="tb dark"><svg width="16" height="16"><use href="#C"/></svg>深色任务栏</div><div class="tb light"><svg width="16" height="16"><use href="#C"/></svg>浅色任务栏</div></div></div></div>
+</body></html>

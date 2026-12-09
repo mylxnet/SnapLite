@@ -31,6 +31,12 @@ void AutoStart::SetRegistryRootForTest(HKEY root, const std::wstring& subKey)
     }
 }
 
+// 开机自启的完整命令：带引号的 exe 路径 + " --background"（只在托盘待命）
+std::wstring AutoStart::RunCommand()
+{
+    return QuotedExePath() + L" --background";
+}
+
 std::wstring AutoStart::QuotedExePath()
 {
     return L"\"" + paths::GetExePath() + L"\"";
@@ -59,7 +65,8 @@ bool AutoStart::Apply(bool enable)
     LONG rc = ERROR_SUCCESS;
     if (enable)
     {
-        const std::wstring value = QuotedExePath();
+        // 开机自启带 --background：启动后只在托盘待命，不弹出框选
+        const std::wstring value = RunCommand();
         rc = RegSetValueExW(key, kValueName, 0, REG_SZ,
                             reinterpret_cast<const BYTE*>(value.c_str()),
                             static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
