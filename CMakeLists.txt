@@ -73,8 +73,15 @@ set(SNAPLITE_CORE_SOURCES
     src/util/ImageCodec.cpp
     src/util/Clipboard.cpp
     src/util/SaveDialog.cpp
+    src/ocr/TextCleanup.cpp
+    src/ocr/Preprocess.cpp
+    src/util/UrlPolicy.cpp
+    src/ocr/TessdataManager.cpp
+    src/ocr/TesseractEngine.cpp
+    src/ocr/HttpApiEngine.cpp
+    src/qr/QrDecoder.cpp
+    src/ocr/RecognizeJob.cpp
 )
-
 # 阶段 2a：截图会话（遮罩窗口依赖 D2D / DWrite）
 set(SNAPLITE_CAPTURE_SOURCES
     src/ui/D2D.cpp
@@ -138,6 +145,7 @@ add_executable(SnapLite_tests
     test/test_stage2b.cpp
     test/test_stage3a.cpp
     test/test_stage3b.cpp
+    test/test_stage4a.cpp
     src/app/AutoStart.cpp
     ${SNAPLITE_CORE_SOURCES}
     ${SNAPLITE_CAPTURE_SOURCES}
@@ -150,10 +158,15 @@ target_include_directories(SnapLite_tests PRIVATE
 
 target_link_libraries(SnapLite_tests PRIVATE
     doctest::doctest
+    Tesseract::libtesseract
+    ZXing::ZXing
     nlohmann_json::nlohmann_json
     d2d1
     dwrite
     windowscodecs
+    winhttp
+    gdi32
+    user32
     shell32
     ole32
     advapi32

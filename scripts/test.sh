@@ -39,6 +39,6 @@ echo "=== selftest_result.txt ==="
 cat "$RESULT"
 
 echo "=== 检查 ==="
-grep -q '^OCR: .*QuickOcr' "$RESULT" || { echo "OCR 结果不含 QuickOcr"; exit 1; }
-grep -q '^QR: https://github.com/mylxnet/QuickOcr$' "$RESULT" || { echo "二维码内容不一致"; exit 1; }
-echo "验证通过：OCR 含 QuickOcr，二维码内容完全一致"
+grep -q '^OCR: .*SnapLite' "$RESULT" || { echo "OCR 结果不含 SnapLite"; exit 1; }
+grep -q '^QR: https://github.com/mylxnet/SnapLite$' "$RESULT" || { echo "二维码内容不一致"; exit 1; }
+echo "验证通过：OCR 含 SnapLite，二维码内容完全一致"

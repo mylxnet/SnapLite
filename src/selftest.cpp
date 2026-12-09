@@ -1,5 +1,5 @@
 // 自测专用：Tesseract 文字识别 + ZXing-cpp 二维码生成/解码。
-// 这里出现的 QuickOcr 字符串只是固定的测试样本数据，不代表产品名称。
+// 识别与解码走实际交付的 ocr::TesseractEngine / qr::DecodeQr，保证覆盖真实代码路径。
 
 #include "selftest.h"
 
@@ -10,18 +10,17 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 
-#include <tesseract/baseapi.h>
-
 #include <ZXing/BitMatrix.h>
-#include <ZXing/ImageView.h>
 #include <ZXing/MultiFormatWriter.h>
-#include <ZXing/ReadBarcode.h>
 
 #include <cwchar>
 #include <cstring>
 #include <string>
 #include <vector>
 
+#include "ocr/TesseractEngine.h"
+#include "ocr/TessdataManager.h"
+#include "qr/QrDecoder.h"
 #include "util/Paths.h"
 #include "util/Strings.h"
 
@@ -66,7 +65,7 @@ std::string Flatten(const std::string& s)
     return out;
 }
 
-// 用 WIC 在内存中生成图片，写入文字后交给 Tesseract 识别
+// 用 WIC 在内存中生成文字图片，再交给 TesseractEngine 识别
 std::string RecognizeText(ID2D1Factory* d2d, IDWriteFactory* dw)
 {
     ComPtr<IWICImagingFactory> wic;
@@ -106,7 +105,7 @@ std::string RecognizeText(ID2D1Factory* d2d, IDWriteFactory* dw)
 
     rt->BeginDraw();
     rt->Clear(D2D1::ColorF(D2D1::ColorF::White));
-    const wchar_t* sample = L"QuickOcr 2026"; // 固定测试样本
+    const wchar_t* sample = L"SnapLite 2026"; // 固定测试样本
     rt->DrawTextW(sample, static_cast<UINT32>(std::wcslen(sample)), format.Get(),
                   D2D1::RectF(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height)),
                   brush.Get());
@@ -128,61 +127,50 @@ std::string RecognizeText(ID2D1Factory* d2d, IDWriteFactory* dw)
     lock->GetStride(&stride);
     lock->GetDataPointer(&bufferSize, &data);
     (void)bufferSize; // MinGW 该接口第一个参数是缓冲区大小，stride 用 GetStride 获取
-    std::vector<unsigned char> pixels(static_cast<size_t>(stride) * height, 0);
-    std::memcpy(pixels.data(), data, pixels.size());
 
-    tesseract::TessBaseAPI api;
-    const std::string tessdata = strings::ToUtf8(paths::GetExeDir() + L"tessdata\\");
-    if (api.Init(tessdata.c_str(), "eng", tesseract::OEM_LSTM_ONLY) != 0)
-        return "(Tesseract 初始化失败：" + tessdata + ")";
+    capture::Image img = capture::Image::Create(static_cast<int>(width), static_cast<int>(height));
+    for (UINT y = 0; y < height; ++y)
+    {
+        std::memcpy(img.pixels.data() + static_cast<size_t>(y) * img.stride,
+                    data + static_cast<size_t>(y) * stride,
+                    static_cast<size_t>(width) * 4); // 每像素 4 字节 BGRA
+    }
 
-    api.SetImage(pixels.data(), static_cast<int>(width), static_cast<int>(height),
-                 4, static_cast<int>(stride));
-    api.SetVariable("preserve_interword_spaces", "1");
-
-    char* utf8 = api.GetUTF8Text();
-    std::string result = utf8 ? utf8 : "";
-    delete[] utf8;
-    api.End();
-    return Flatten(result);
+    settings::Settings s;
+    s.language = L"eng";
+    ocr::TesseractEngine engine(s.language, ocr::WinHttpTessdataSource());
+    const ocr::OcrResult result = engine.Recognize(img, std::stop_token{}, nullptr);
+    if (!result.ok)
+        return "(" + strings::ToUtf8(result.error) + ")";
+    return Flatten(strings::ToUtf8(result.text));
 }
 
-// 用 ZXing-cpp 生成二维码图像并立即解码回来
+// 用 ZXing-cpp 生成二维码图像，再用实际交付的 qr::DecodeQr 解码回来
 std::string QrRoundTrip()
 {
-    const std::string content = "https://github.com/mylxnet/QuickOcr"; // 固定测试样本
+    const std::string content = "https://github.com/mylxnet/SnapLite"; // 固定测试样本
 
     ZXing::MultiFormatWriter writer(ZXing::BarcodeFormat::QRCode);
     writer.setMargin(4);
-    ZXing::BitMatrix matrix = writer.encode(content, 320, 320);
+    const ZXing::BitMatrix matrix = writer.encode(content, 320, 320);
 
     const int width = matrix.width();
     const int height = matrix.height();
-    std::vector<unsigned char> pixels(static_cast<size_t>(width) * height * 4, 0xFF);
-
+    capture::Image img = capture::Image::Create(width, height);
     for (int y = 0; y < height; ++y)
     {
         for (int x = 0; x < width; ++x)
         {
-            unsigned char* p = &pixels[(static_cast<size_t>(y) * width + x) * 4];
-            if (matrix.get(x, y))
-                p[0] = p[1] = p[2] = 0x00; // 黑色模块
-            else
-                p[0] = p[1] = p[2] = 0xFF; // 白色模块
+            uint8_t* p = img.pixels.data() + static_cast<size_t>(y) * img.stride +
+                         static_cast<size_t>(x) * 4;
+            const unsigned char value = matrix.get(x, y) ? 0x00 : 0xFF;
+            p[0] = p[1] = p[2] = value; // 黑色模块为 0，白色为 255
             p[3] = 0xFF;
         }
     }
 
-    ZXing::ReaderOptions options;
-    options.setFormats(ZXing::BarcodeFormat::QRCode);
-    options.setTryHarder(true);
-    options.setTryRotate(true);
-    options.setTryInvert(true);
-
-    ZXing::ImageView view(pixels.data(), width, height, ZXing::ImageFormat::BGRA,
-                          width * 4);
-    const ZXing::Barcodes results = ZXing::ReadBarcodes(view, options);
-    return results.empty() ? std::string("(未解码到二维码)") : results.front().text();
+    const auto items = qr::DecodeQr(img);
+    return items.empty() ? std::string("(未解码到二维码)") : strings::ToUtf8(items.front().text);
 }
 
 } // namespace

@@ -31,6 +31,8 @@ configure_file(
 find_package(Threads REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(doctest CONFIG REQUIRED)
+find_package(Tesseract CONFIG REQUIRED)
+find_package(ZXing CONFIG REQUIRED)
 
 # 直接编译主工程的 src 代码（除 main.cpp、selftest.cpp、.rc）
 set(CORE_SOURCES
@@ -44,11 +46,13 @@ set(CORE_SOURCES
     "${MAIN_SOURCE_DIR}/src/app/App.cpp"
 )
 
-# 自动发现 util/、capture/、ui/、annotate/ 下的全部 .cpp
+# 自动发现 util/、capture/、ui/、annotate/、ocr/、qr/ 下的全部 .cpp
 file(GLOB UTIL_SOURCES    CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/util/*.cpp")
 file(GLOB CAPTURE_SOURCES CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/capture/*.cpp")
 file(GLOB UI_SOURCES      CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/ui/*.cpp")
 file(GLOB ANNOTATE_SOURCES CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/annotate/*.cpp")
+file(GLOB OCR_SOURCES     CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/ocr/*.cpp")
+file(GLOB QR_SOURCES      CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/qr/*.cpp")
 
 # 工具链文件：直接 include mingw-w64.cmake 的内容（由 preset 引用时生效）
 # 测试文件：自动发现 test_trae_*.cpp（阶段 0/1/2a 全部一起编译）
@@ -62,6 +66,8 @@ add_executable(SnapLite_trae_tests
     ${CAPTURE_SOURCES}
     ${UI_SOURCES}
     ${ANNOTATE_SOURCES}
+    ${OCR_SOURCES}
+    ${QR_SOURCES}
 )
 
 target_include_directories(SnapLite_trae_tests PRIVATE
@@ -72,6 +78,8 @@ target_include_directories(SnapLite_trae_tests PRIVATE
 target_link_libraries(SnapLite_trae_tests PRIVATE
     doctest::doctest
     nlohmann_json::nlohmann_json
+    Tesseract::libtesseract
+    ZXing::ZXing
     d2d1
     dwrite
     windowscodecs
