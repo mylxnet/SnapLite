@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "annotate/AnnotationStack.h"
+#include "annotate/Style.h"
 #include "capture/Geometry.h"
 #include "capture/Image.h"
 #include "capture/Monitor.h"
@@ -66,7 +68,17 @@ private:
     void DoCopy();      // 复制到剪贴板，成功即结束会话；失败在遮罩顶部提示 3 秒
     void DoSave();      // 另存为，成功即结束会话；取消或失败回到工具栏
 
-    void RequestPaint();                 // 仅在画面状态变化时 InvalidateRect
+    // ---- 标注（3a）----
+    void SyncToolbar();                              // 撤销可用状态 / 工具选中态
+    void ToggleTool(annotate::Tool tool);
+    void BeginDraw(Point p);
+    void UpdateDraw(Point p);
+    void EndDraw();
+    Point ClampToSelection(Point p) const;
+    double SelectionDpi() const;
+    void ShowTopHint(const wchar_t* text);           // 顶部提示 3 秒
+
+    void RequestPaint(bool force = false);           // 仅在画面状态变化时 InvalidateRect
     void RenderFrame();
     void Draw(ID2D1HwndRenderTarget* target);
     double ScaleFor(Rect r) const;      // 选区所在显示器的 DPI 缩放（96 → 1.0）
@@ -103,12 +115,21 @@ private:
     const wchar_t* hintText_ = nullptr;  // 顶部提示文字（复制失败 / 保存对话框打不开）
     bool copyHintVisible_ = false;    // 复制失败的顶部提示（3 秒）
 
+    // ---- 标注状态（3a）----
+    annotate::AnnotationStack annotations_;
+    annotate::StyleState style_;
+    annotate::Tool activeTool_ = annotate::Tool::None;
+    bool drawing_ = false;
+    annotate::Annotation drafting_;
+
     // 上次重绘时的画面状态，用来判断是否需要重绘
     SelMode drawnMode_ = SelMode::Idle;
     Rect drawnRect_{};
     int drawnHover_ = -1;
     bool drawnTooltip_ = false;
     bool drawnHint_ = false;
+    annotate::Tool drawnTool_ = annotate::Tool::None;
+    size_t drawnAnnoCount_ = 0;
 
     Point lastMouse_{};
     HCURSOR currentCursor_ = nullptr;

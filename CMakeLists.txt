@@ -62,6 +62,12 @@ set(SNAPLITE_CORE_SOURCES
     src/ui/Toolbar.cpp
     src/capture/Monitor.cpp
     src/capture/ScreenShot.cpp
+    src/annotate/Style.cpp
+    src/annotate/Annotation.cpp
+    src/annotate/AnnotationStack.cpp
+    src/annotate/Arrow.cpp
+    src/annotate/Mosaic.cpp
+    src/annotate/Renderer.cpp
     src/annotate/Exporter.cpp
     src/util/ImageCodec.cpp
     src/util/Clipboard.cpp
@@ -127,6 +133,7 @@ add_executable(SnapLite_tests
     test/test_migration.cpp
     test/test_capture.cpp
     test/test_stage2b.cpp
+    test/test_stage3a.cpp
     src/app/AutoStart.cpp
     ${SNAPLITE_CORE_SOURCES}
     ${SNAPLITE_CAPTURE_SOURCES}

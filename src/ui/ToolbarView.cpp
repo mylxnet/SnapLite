@@ -11,6 +11,7 @@ namespace {
 const D2D1_COLOR_F kToolbarBg{1.0f, 1.0f, 1.0f, 1.0f};
 const D2D1_COLOR_F kToolbarShadow{0.0f, 0.0f, 0.0f, 0.07f};                      // 4 层叠加约 0.28
 const D2D1_COLOR_F kButtonHover{240.0f / 255.0f, 241.0f / 255.0f, 244.0f / 255.0f, 1.0f};   // #F0F1F4
+const D2D1_COLOR_F kButtonChecked{232.0f / 255.0f, 230.0f / 255.0f, 252.0f / 255.0f, 1.0f}; // #E8E6FC（demo 的 button.on）
 const D2D1_COLOR_F kSeparator{227.0f / 255.0f, 229.0f / 255.0f, 233.0f / 255.0f, 1.0f};     // #E3E5E9
 const D2D1_COLOR_F kIcon{48.0f / 255.0f, 52.0f / 255.0f, 59.0f / 255.0f, 1.0f};             // #30343b
 const D2D1_COLOR_F kIconPrimary{75.0f / 255.0f, 63.0f / 255.0f, 227.0f / 255.0f, 1.0f};   // #4B3FE3
@@ -340,6 +341,7 @@ void ToolbarView::Draw(D2DContext& d2d, ID2D1RenderTarget* target, const std::ve
 
     // 3. 分隔线、按钮
     ScopedBrush separatorBrush(target, kSeparator);
+    ScopedBrush checkedBrush(target, kButtonChecked);
     ScopedBrush hoverBrush(target, kButtonHover);
     ScopedBrush iconBrush(target, kIcon);
     ScopedBrush primaryBrush(target, kIconPrimary);
@@ -366,6 +368,10 @@ void ToolbarView::Draw(D2DContext& d2d, ID2D1RenderTarget* target, const std::ve
         {
             const D2D1_RECT_F button = ButtonRect(bar, items, m, static_cast<int>(i));
 
+            // 选中态底色（demo 的 button.on：淡紫底 + 主色图标）；置灰按钮不显示
+            if (item.checked && item.enabled && checkedBrush)
+                target->FillRoundedRectangle(D2D1_ROUNDED_RECT{button, 4.0f * s, 4.0f * s}, checkedBrush);
+
             // 悬停底色；置灰按钮不显示（与 demo 的 button:disabled 规则一致）
             if (static_cast<int>(i) == hoverIndex && item.enabled && hoverBrush)
                 target->FillRoundedRectangle(D2D1_ROUNDED_RECT{button, 4.0f * s, 4.0f * s}, hoverBrush);
@@ -373,7 +379,7 @@ void ToolbarView::Draw(D2DContext& d2d, ID2D1RenderTarget* target, const std::ve
             // 图标：坐标系 24×24 缩放到 18×18，在按钮内居中
             ID2D1PathGeometry* icon = Icon(d2d, item.id);
             ID2D1SolidColorBrush* brush = iconBrush;
-            if (item.id == ToolId::Copy)
+            if (item.id == ToolId::Copy || (item.checked && item.enabled))
                 brush = primaryBrush;
             if (!item.enabled)
                 brush = disabledBrush;
