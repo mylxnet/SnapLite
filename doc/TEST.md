@@ -49,7 +49,8 @@
 | 自检（v1.0.1） | `dist/SnapLite_v1.0.1.exe --selftest` | `OCR: SnapLite 2026`、`QR: https://github.com/mylxnet/SnapLite`，与 `scripts/test.sh` 的校验一致 |
 | 托盘空闲内存（v1.0.0 基线） | `--background` 启动 12 秒后读取 | 工作集 12.7 MB、私有内存 2.5 MB；v1.0.1 未重测 |
 | 连续截图内存（v1.0.0 基线） | `--memtest 20` | 工作集 37.0 → 38.1 MB（+1.08 MB），20 轮无持续上涨；v1.0.1 未重测 |
-| 打包产物（v1.0.1） | `bash scripts/package.sh` | `SnapLite_v1.0.1.exe`（SHA256 `b6f1f6d4a2ec7edce8380ef49e84f67796e2b6accf71b178311d12f8fca75828`）、`SnapLite_v1.0.1_portable.zip`（SHA256 `a183e872654a5fb7ee761abeb92532619b0301d50f9106e26256cb3a9cd6f272`） |
+| 版本资源（v1.0.1） | Windows `GetFileVersionInfo` | `FileVersion=1.0.1`、`ProductVersion=1.0.1`、`FileDescription=SnapLite Screenshot OCR Tool`、`OriginalFilename=SnapLite_v1.0.1.exe` |
+| 打包产物（v1.0.1） | `bash scripts/package.sh` | `SnapLite_v1.0.1.exe`（9,404,416 字节，SHA256 `632c44740fe9dc94927154114491a8220fab78384ff99f61c0212ebb748f8ad3`）、`SnapLite_v1.0.1_portable.zip`（7,947,417 字节，SHA256 `cc6967ad7d8efcbab4b3c038e393cf01e348134e8d9430585eabea7431f398d1`） |
 
 ## 四、用户验收发现并修复的问题
 
@@ -80,10 +81,18 @@
 
 ### 验证结果（2026-12-24）
 
-- 改动：`src/util/SaveDialog.cpp` 在 `SetFileTypeIndex(1)` 后补 `SetDefaultExtension(L"png")`；`src/util/SaveDialog.h` 修正注释归因；版本号同步为 v1.0.1。
+- 改动：`src/util/SaveDialog.cpp` 在 `SetFileTypeIndex(1)` 后补 `SetDefaultExtension(L"png")`；`src/util/SaveDialog.h` 修正注释归因；`src/res/SnapLite.rc` 的版本资源改为数字 ID `1 VERSIONINFO`；版本号同步为 v1.0.1。
 - `bash scripts/build.sh`：CMake 配置与 MinGW-w64 Release 编译通过，输出 `SnapLite_v1.0.1.exe`、`SnapLite_tests.exe`。
 - `bash scripts/test.sh`：doctest **114 / 114 用例、939 / 939 断言通过**；`--selftest` 输出 `OCR: SnapLite 2026`、`QR: https://github.com/mylxnet/SnapLite`，校验通过。
+- Windows `GetFileVersionInfo`：`FileVersion=1.0.1`、`ProductVersion=1.0.1`；修复前调用 `GetFileVersionInfoSizeW` 返回错误 1813（资源类型不存在）。
 - `bash scripts/package.sh`：生成 `dist/SnapLite_v1.0.1.exe` 与 `dist/SnapLite_v1.0.1_portable.zip`，大小与 SHA256 见第三节。
+
+### 踩坑：exe 文件属性中的版本号为空
+
+- **现象**：`SnapLite_v1.0.1.exe`（以及 v1.0.0）内嵌字符串中能看到 `1.0.1`，但 Windows 资源管理器文件属性、`FileVersionInfo` 读取的 `FileVersion` / `ProductVersion` 为空；`GetFileVersionInfoSizeW` 返回错误 1813。
+- **根因**：`.rc` 里写的是 `VS_VERSION_INFO VERSIONINFO`。windres 2.38 把它当成**字符串名称**的资源（资源目录中为名为 `VS_VERSION_INFO` 的命名条目）；Windows 读取版本信息时只查找 `RT_VERSION` 的数字 ID `1`。
+- **修复**：把 `.rc` 改为 `1 VERSIONINFO`，重新编译打包；Windows 读取到 `FileVersion=1.0.1`、`ProductVersion=1.0.1`。
+- **教训**：`.rc` 资源标识一律用数字 ID，不要依赖 windres 对助记符的识别；版本号改动用 Windows 的 `FileVersionInfo` 实际核验，而不是只看 exe 内字符串。
 
 ### 踩坑：升级 vcpkg.json version 触发全量依赖重编
 
