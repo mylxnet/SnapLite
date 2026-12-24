@@ -81,6 +81,12 @@ public:
             hr = dialog->SetFileTypeIndex(1);
             if (FAILED(hr)) log::ErrorW(L"SetFileTypeIndex 失败 " + Hex(hr));
         }
+        // 显式设置默认扩展名（不带点）：Show 前调用后，用户切换文件类型时对话框会自动更新为对应类型的第一个扩展名（JPG 为 jpg）
+        if (SUCCEEDED(hr))
+        {
+            hr = dialog->SetDefaultExtension(L"png");
+            if (FAILED(hr)) log::ErrorW(L"SetDefaultExtension 失败 " + Hex(hr));
+        }
         if (SUCCEEDED(hr))
         {
             hr = dialog->SetFileName(defaultName.c_str());

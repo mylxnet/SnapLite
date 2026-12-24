@@ -21,8 +21,9 @@ public:
     // 上一次 Show 返回 false 时：true = 对话框打不开（出错），false = 用户取消
     virtual bool LastFailed() const { return false; }
 };
-// IFileSaveDialog：类型 PNG / JPG，默认扩展名随类型切换（FOS_STRICTFILETYPES），不调用 SetFolder（不记忆上次目录，§八.7），
-// SetClientGuid 使用固定 GUID 并在显示前 ClearClientData()
+// IFileSaveDialog：类型 PNG / JPG，Show 前调用 SetDefaultExtension(L"png") 显式设置默认扩展名，
+// 切换文件类型时对话框自动更新为对应类型的第一个扩展名；FOS_STRICTFILETYPES 仅限制只能选指定扩展名；
+// 不调用 SetFolder（不记忆上次目录，§八.7），SetClientGuid 使用固定 GUID 并在显示前 ClearClientData()
 ISaveDialog& SystemSaveDialog();
 
 } // namespace snaplite::util

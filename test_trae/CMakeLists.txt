@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 
 # 独立测试工程：不修改主工程的 CMakeLists.txt，单独配置和编译
-project(SnapLite_trae_tests VERSION 1.0.0 LANGUAGES C CXX RC)
+project(SnapLite_trae_tests VERSION 1.0.1 LANGUAGES C CXX RC)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)

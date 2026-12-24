@@ -1,6 +1,6 @@
 # SnapLite 测试文档
 
-> 版本 v1.0.0 · 日期 2026-12-09 · 依据各阶段开发与测试记录及实际运行结果整理。
+> 版本 v1.0.1 · 日期 2026-12-24 · 依据各阶段开发与测试记录及实际运行结果整理。
 
 ## 一、测试方式
 
@@ -44,12 +44,12 @@
 
 | 项 | 方法 | 结果 |
 |---|---|---|
-| exe 体积 | `stat -c%s dist/SnapLite_v1.0.0.exe` | 9,403,904 字节（约 9.0 MB / 8.97 MiB） |
-| DLL 依赖 | `x86_64-w64-mingw32-objdump -p` | 只有系统 DLL：KERNEL32、USER32、GDI32、ADVAPI32、SHELL32、COMCTL32、OLE32、D2D1、DWrite、WINHTTP、WS2_32、PSAPI、DBGHELP、msvcrt |
-| 自检 | `dist/SnapLite_v1.0.0.exe --selftest` | `OCR: SnapLite 2026`、`QR: https://github.com/mylxnet/SnapLite`，与 `scripts/test.sh` 的校验一致 |
-| 托盘空闲内存 | `--background` 启动 12 秒后读取 | 工作集 12.7 MB、私有内存 2.5 MB |
-| 连续截图内存 | `--memtest 20` | 工作集 37.0 → 38.1 MB（+1.08 MB），20 轮无持续上涨 |
-| 打包产物 | `bash scripts/package.sh` | `SnapLite_v1.0.0.exe`、`SnapLite_v1.0.0_portable.zip` |
+| exe 体积（v1.0.1） | `stat -c%s dist/SnapLite_v1.0.1.exe` | 9,404,416 字节（约 9.0 MB / 8.97 MiB） |
+| DLL 依赖（v1.0.0 基线） | `x86_64-w64-mingw32-objdump -p` | 只有系统 DLL：KERNEL32、USER32、GDI32、ADVAPI32、SHELL32、COMCTL32、OLE32、D2D1、DWrite、WINHTTP、WS2_32、PSAPI、DBGHELP、msvcrt；v1.0.1 未重测 |
+| 自检（v1.0.1） | `dist/SnapLite_v1.0.1.exe --selftest` | `OCR: SnapLite 2026`、`QR: https://github.com/mylxnet/SnapLite`，与 `scripts/test.sh` 的校验一致 |
+| 托盘空闲内存（v1.0.0 基线） | `--background` 启动 12 秒后读取 | 工作集 12.7 MB、私有内存 2.5 MB；v1.0.1 未重测 |
+| 连续截图内存（v1.0.0 基线） | `--memtest 20` | 工作集 37.0 → 38.1 MB（+1.08 MB），20 轮无持续上涨；v1.0.1 未重测 |
+| 打包产物（v1.0.1） | `bash scripts/package.sh` | `SnapLite_v1.0.1.exe`（SHA256 `b6f1f6d4a2ec7edce8380ef49e84f67796e2b6accf71b178311d12f8fca75828`）、`SnapLite_v1.0.1_portable.zip`（SHA256 `a183e872654a5fb7ee761abeb92532619b0301d50f9106e26256cb3a9cd6f272`） |
 
 ## 四、用户验收发现并修复的问题
 
@@ -74,3 +74,20 @@
 6. **语言包下载依赖网络**。首次识别需联网；镜像或 GitHub 不可达时需手动放置 `.traineddata`。
 7. **没有安装器**。只提供单文件 exe 和便携版 zip；不写注册表安装项（开机自启除外），卸载即删除文件。
 8. **托盘空闲内存目标已满足但样本有限**。当前实测工作集 12.7 MB，低于 15 MB 目标；长时间待机、反复开关设置 / 帮助 / 关于的内存变化未做 24 小时级观察。
+9. **v1.0.1 的另存为对话框未做实机交互验收**。自动测试只覆盖纯逻辑，未弹出真实 `IFileSaveDialog`；输入无扩展名文件名、切换 PNG / JPG 类型后的实际扩展名需由用户在 Windows 上亲手确认。
+
+## 六、v1.0.1 变更验证与踩坑记录
+
+### 验证结果（2026-12-24）
+
+- 改动：`src/util/SaveDialog.cpp` 在 `SetFileTypeIndex(1)` 后补 `SetDefaultExtension(L"png")`；`src/util/SaveDialog.h` 修正注释归因；版本号同步为 v1.0.1。
+- `bash scripts/build.sh`：CMake 配置与 MinGW-w64 Release 编译通过，输出 `SnapLite_v1.0.1.exe`、`SnapLite_tests.exe`。
+- `bash scripts/test.sh`：doctest **114 / 114 用例、939 / 939 断言通过**；`--selftest` 输出 `OCR: SnapLite 2026`、`QR: https://github.com/mylxnet/SnapLite`，校验通过。
+- `bash scripts/package.sh`：生成 `dist/SnapLite_v1.0.1.exe` 与 `dist/SnapLite_v1.0.1_portable.zip`，大小与 SHA256 见第三节。
+
+### 踩坑：升级 vcpkg.json version 触发全量依赖重编
+
+- **现象**：把 `vcpkg.json` 的 `version` 随程序升到 `1.0.1` 后，`bash scripts/build.sh` 中 vcpkg 判定 24 个包全部需要重建，其中 `zlib:x64-mingw-static@1.4` 报 `ninja: error: manifest 'build.ninja' still dirty after 100 tries, perhaps system time is not set`，配置中断。
+- **根因**：vcpkg 二进制缓存的 ABI 哈希包含清单 `version`，改它会让已缓存依赖全部失配；zlib 构建目录反复重生成触发 Ninja 的脏清单保护。
+- **修复**：把 `vcpkg.json` 的 `version` 回退为 `1.0.0`（它只是依赖清单版本，不是程序版本），重建成功；在 `CMakeLists.txt` 注释中写明该版本固定不随程序版本升级。
+- **教训**：程序递增版本时只改 `CMakeLists.txt` 的 `project(... VERSION)` 及界面 / 文档 / 脚本产物名，不改 `vcpkg.json` 的 `version`，避免全量重编依赖。

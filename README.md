@@ -6,7 +6,7 @@
 
 ![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20x64-0078D6?logo=windows&logoColor=white)
 ![Language](https://img.shields.io/badge/Language-C%2B%2B20-00599C?logo=cplusplus&logoColor=white)
-[![Version](https://img.shields.io/badge/version-v1.0.0-4B3FE3)](https://github.com/mylxnet/SnapLite/releases/latest)
+[![Version](https://img.shields.io/badge/version-v1.0.1-4B3FE3)](https://github.com/mylxnet/SnapLite/releases/latest)
 [![License](https://img.shields.io/badge/license-MIT-green)](https://opensource.org/licenses/MIT)
 
 [English](#english) | [中文](#中文)
@@ -60,12 +60,12 @@
 
 | 文件 | 说明 |
 |---|---|
-| `SnapLite_v1.0.0.exe` | 单文件主程序。首次识别时自动下载语言包，需要联网；之后可离线使用 |
-| `SnapLite_v1.0.0_portable.zip` | 便携版：exe + `tessdata\` 语言包，解压即用，完全离线 |
+| `SnapLite_v1.0.1.exe` | 单文件主程序。首次识别时自动下载语言包，需要联网；之后可离线使用 |
+| `SnapLite_v1.0.1_portable.zip` | 便携版：exe + `tessdata\` 语言包，解压即用，完全离线 |
 
 使用步骤：
 
-1. 双击 `SnapLite_v1.0.0.exe`，程序启动后直接进入框选；也可以双击托盘图标，或右键托盘图标选「立即截图」。
+1. 双击 `SnapLite_v1.0.1.exe`，程序启动后直接进入框选；也可以双击托盘图标，或右键托盘图标选「立即截图」。
 2. 拖拽框选区域，松开鼠标后选区旁出现工具栏。
 3. 需要标注就选工具；不需要就直接点「复制」、按 `Enter` / `Ctrl+C`，或双击选区。
 4. 想保存就按 `Ctrl+S`，选 PNG 或 JPG。
@@ -92,7 +92,7 @@
 ```bash
 bash scripts/build.sh      # 配置并编译 Release
 bash scripts/test.sh       # 运行 doctest 单元测试与 --selftest
-bash scripts/package.sh    # 输出 dist/SnapLite_v1.0.0.exe 与 _portable.zip
+bash scripts/package.sh    # 输出 dist/SnapLite_v1.0.1.exe 与 _portable.zip
 ```
 
 构建中间文件放在 `~/build/quickocr`，不会写入项目目录。
@@ -133,7 +133,7 @@ bash scripts/package.sh    # 输出 dist/SnapLite_v1.0.0.exe 与 _portable.zip
 
 ```
 SnapLite/
-├── CMakeLists.txt              # 唯一版本号来源（project VERSION 1.0.0）
+├── CMakeLists.txt              # 唯一版本号来源（project VERSION 1.0.1）
 ├── CMakePresets.json           # mingw-release 预设
 ├── vcpkg.json                  # 依赖清单
 ├── vcpkg-configuration.json    # 锁定 vcpkg 基线
@@ -231,7 +231,7 @@ SnapLite is a lightweight Windows screenshot tool that lives in the system tray.
 
 ### Quick Start
 
-Download `SnapLite_v1.0.0.exe` (single file; downloads language data on first OCR) or `SnapLite_v1.0.0_portable.zip` (offline, includes `tessdata\`) from [Releases](https://github.com/mylxnet/SnapLite/releases/latest). Run it, press `Ctrl+Shift+O`, select a region, then use the toolbar.
+Download `SnapLite_v1.0.1.exe` (single file; downloads language data on first OCR) or `SnapLite_v1.0.1_portable.zip` (offline, includes `tessdata\`) from [Releases](https://github.com/mylxnet/SnapLite/releases/latest). Run it, press `Ctrl+Shift+O`, select a region, then use the toolbar.
 
 Build from source:
 

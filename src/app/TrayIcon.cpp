@@ -50,7 +50,7 @@ bool TrayIcon::Add()
     nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     nid.uCallbackMessage = CallbackMessage();
     nid.hIcon = icon_;
-    CopyTip(nid.szTip, CountOf(nid.szTip), L"SnapLite v1.0.0");
+    CopyTip(nid.szTip, CountOf(nid.szTip), L"SnapLite v1.0.1");
 
     const BOOL ok = Shell_NotifyIconW(NIM_ADD, &nid);
     added_ = ok != FALSE;

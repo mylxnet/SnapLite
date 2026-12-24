@@ -31,7 +31,7 @@ BEGIN
             VALUE "FileVersion", SNAPLITE_VERSION_STRING
             VALUE "InternalName", "SnapLite"
             VALUE "LegalCopyright", "Copyright (C) 2026 Mr lin"
-            VALUE "OriginalFilename", "SnapLite_v1.0.0.exe"
+            VALUE "OriginalFilename", "SnapLite_v1.0.1.exe"
             VALUE "ProductName", "SnapLite"
             VALUE "ProductVersion", SNAPLITE_VERSION_STRING
         END

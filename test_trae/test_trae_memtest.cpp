@@ -15,7 +15,7 @@
 #include <doctest/doctest.h>
 
 // 主工程 exe 路径 —— 期望与测试 exe 同级
-static const char* kMainExe = "SnapLite_v1.0.0.exe";
+static const char* kMainExe = "SnapLite_v1.0.1.exe";
 static const char* kResultFile = "memtest_result.txt";
 
 // 用 CreateProcess 启动子进程（避免 system() 走 cmd.exe 导致 UNC 路径失败）
