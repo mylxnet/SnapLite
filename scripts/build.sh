@@ -18,4 +18,4 @@ cmake -S "$ROOT" --preset mingw-release 2>&1 | tee "${LOG_DIR}/cmake_configure.l
 echo "=== [2/2] 编译 Release ==="
 cmake --build --preset mingw-release 2>&1 | tee "${LOG_DIR}/cmake_build.log"
 
-echo "构建完成：${BUILD_DIR}/SnapLite_v1.0.1.exe"
+echo "构建完成：${BUILD_DIR}/SnapLite_v1.0.2.exe"

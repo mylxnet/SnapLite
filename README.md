@@ -1,12 +1,10 @@
 <div align="center">
 
-# SnapLite
-
-> **SnapLite** · C++ / Win32 / Direct2D · 按下快捷键框选屏幕，复制、保存、标注、识别文字和二维码，一步完成。
+<img src="doc/images/banner.png" alt="SnapLite" width="100%">
 
 ![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20x64-0078D6?logo=windows&logoColor=white)
 ![Language](https://img.shields.io/badge/Language-C%2B%2B20-00599C?logo=cplusplus&logoColor=white)
-[![Version](https://img.shields.io/badge/version-v1.0.1-4B3FE3)](https://github.com/mylxnet/SnapLite/releases/latest)
+[![Version](https://img.shields.io/badge/version-v1.0.2-4B3FE3)](https://github.com/mylxnet/SnapLite/releases/latest)
 [![License](https://img.shields.io/badge/license-MIT-green)](https://opensource.org/licenses/MIT)
 
 [English](#english) | [中文](#中文)
@@ -35,7 +33,7 @@
 | 马赛克 | 支持涂抹和框选两种方式；格子对齐截图坐标，导出结果与屏幕显示一致 |
 | 撤销与锁定 | `Ctrl+Z` 逐笔撤销；有标注后锁定选区，避免标注与底图错位 |
 | 复制 | 同时写入 `CF_DIBV5` 和 `PNG` 两种剪贴板格式，可直接粘贴到微信、画图、Office |
-| 保存 | PNG / JPG 另存为，默认文件名带时间戳；不记忆上次目录 |
+| 保存 | PNG / JPG 另存为，默认打开系统「图片」下的 `截图` 目录（不存在自动创建）；默认文件名带时间戳，不记忆上次目录 |
 | 识别文字 | 本地 Tesseract 5，或自建 HTTP 接口；结果可编辑、可复制 |
 | 二维码 | 离线识别一个或多个二维码；网址可一键在浏览器打开，只放行 http / https |
 | 系统集成 | 全局热键、托盘菜单、单实例、开机自启、Explorer 重启后自动恢复托盘图标 |
@@ -60,15 +58,15 @@
 
 | 文件 | 说明 |
 |---|---|
-| `SnapLite_v1.0.1.exe` | 单文件主程序。首次识别时自动下载语言包，需要联网；之后可离线使用 |
-| `SnapLite_v1.0.1_portable.zip` | 便携版：exe + `tessdata\` 语言包，解压即用，完全离线 |
+| `SnapLite_v1.0.2.exe` | 单文件主程序。首次识别时自动下载语言包，需要联网；之后可离线使用 |
+| `SnapLite_v1.0.2_portable.zip` | 便携版：exe + `tessdata\` 语言包，解压即用，完全离线 |
 
 使用步骤：
 
-1. 双击 `SnapLite_v1.0.1.exe`，程序启动后直接进入框选；也可以双击托盘图标，或右键托盘图标选「立即截图」。
+1. 双击 `SnapLite_v1.0.2.exe`，程序启动后直接进入框选；也可以双击托盘图标，或右键托盘图标选「立即截图」。
 2. 拖拽框选区域，松开鼠标后选区旁出现工具栏。
 3. 需要标注就选工具；不需要就直接点「复制」、按 `Enter` / `Ctrl+C`，或双击选区。
-4. 想保存就按 `Ctrl+S`，选 PNG 或 JPG。
+4. 想保存就按 `Ctrl+S`，默认打开系统「图片」下的 `截图` 目录，选 PNG 或 JPG。
 5. 想提取文字或二维码，点工具栏对应的按钮，在结果面板里查看、编辑、复制。
 
 系统要求：
@@ -92,7 +90,7 @@
 ```bash
 bash scripts/build.sh      # 配置并编译 Release
 bash scripts/test.sh       # 运行 doctest 单元测试与 --selftest
-bash scripts/package.sh    # 输出 dist/SnapLite_v1.0.1.exe 与 _portable.zip
+bash scripts/package.sh    # 输出 dist/SnapLite_v1.0.2.exe 与 _portable.zip
 ```
 
 构建中间文件放在 `~/build/quickocr`，不会写入项目目录。
@@ -126,6 +124,7 @@ bash scripts/package.sh    # 输出 dist/SnapLite_v1.0.1.exe 与 _portable.zip
 | 配置 | `%AppData%\SnapLite\settings.json` |
 | 日志 | `%AppData%\SnapLite\logs\SnapLite_yyyyMMdd.log` |
 | 语言包 | `%AppData%\SnapLite\tessdata\*.traineddata`；便携版优先读 exe 同级的 `tessdata\` |
+| 默认保存目录 | 系统「图片」文件夹下的 `截图\`（不存在时自动创建；创建失败则使用图片根目录） |
 
 首次启动时，如果 `%AppData%\SnapLite\settings.json` 不存在，程序会从 `%AppData%\QuickOcr\` 复制旧版配置和语言包。旧目录只读，不会被修改或删除，迁移只发生一次。
 
@@ -133,7 +132,7 @@ bash scripts/package.sh    # 输出 dist/SnapLite_v1.0.1.exe 与 _portable.zip
 
 ```
 SnapLite/
-├── CMakeLists.txt              # 唯一版本号来源（project VERSION 1.0.1）
+├── CMakeLists.txt              # 唯一版本号来源（project VERSION 1.0.2）
 ├── CMakePresets.json           # mingw-release 预设
 ├── vcpkg.json                  # 依赖清单
 ├── vcpkg-configuration.json    # 锁定 vcpkg 基线
@@ -155,7 +154,7 @@ SnapLite/
 ├── test_trae/                  # TRAE 独立测试工程
 ├── scripts/                    # build.sh / test.sh / package.sh / fetch-tessdata.sh
 ├── prototype/                  # 交互 demo 与图标设计稿
-├── doc/                        # 测试文档（TEST.md）与界面截图（images/）
+├── doc/                        # 测试文档（TEST.md）、界面截图与 banner（images/）
 └── dist/                       # 打包产物（不入库）
 ```
 
@@ -170,7 +169,7 @@ SnapLite/
 | 调整样式 | 选中标注工具后，在下方属性栏选颜色、粗细、字号或马赛克方式 |
 | 撤销 | `Ctrl+Z`，或点工具栏的撤销按钮 |
 | 复制图片 | `Enter`、`Ctrl+C`、双击选区，或点「复制」按钮 |
-| 保存图片 | `Ctrl+S`，选择 PNG / JPG 和保存位置 |
+| 保存图片 | `Ctrl+S`，默认打开系统「图片」下的 `截图` 目录，选择 PNG / JPG 和保存位置 |
 | 识别文字 | 点工具栏「识别文字」，在结果面板中查看和编辑 |
 | 识别二维码 | 点工具栏「二维码识别」；网址可点「在浏览器打开」 |
 | 关闭结果面板 | `ESC`，或点面板右上角 × |
@@ -193,6 +192,7 @@ SnapLite/
 | 在线识别报错 | 检查设置里的接口地址是否以 `http://` 或 `https://` 开头，接口是否按约定返回 `{"text": "..."}` |
 | 剪贴板复制失败 | 剪贴板被其他程序占用；稍后重试，或改用保存 |
 | 保存对话框打不开 | 查看 `%AppData%\SnapLite\logs\` 当天日志中的 HRESULT；重试或换一个目录 |
+| 保存对话框没有打开在 `截图` 目录 | 系统图片目录不可访问或无权创建 `截图`；程序会自动退回图片根目录或系统默认位置，详情查看当天日志 |
 | 设置文件损坏 | 程序会把损坏文件改名为 `settings.json.bad` 并使用默认值，重新设置即可 |
 | 托盘图标消失 | Explorer 重启后程序会自动恢复；若没有，重启 SnapLite |
 | 重复启动没有新窗口 | 正常行为：单实例会唤醒已有实例并进入框选 |
@@ -231,7 +231,7 @@ SnapLite is a lightweight Windows screenshot tool that lives in the system tray.
 
 ### Quick Start
 
-Download `SnapLite_v1.0.1.exe` (single file; downloads language data on first OCR) or `SnapLite_v1.0.1_portable.zip` (offline, includes `tessdata\`) from [Releases](https://github.com/mylxnet/SnapLite/releases/latest). Run it, press `Ctrl+Shift+O`, select a region, then use the toolbar.
+Download `SnapLite_v1.0.2.exe` (single file; downloads language data on first OCR) or `SnapLite_v1.0.2_portable.zip` (offline, includes `tessdata\`) from [Releases](https://github.com/mylxnet/SnapLite/releases/latest). Run it, press `Ctrl+Shift+O`, select a region, then use the toolbar.
 
 Build from source:
 

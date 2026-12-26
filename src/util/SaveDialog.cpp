@@ -5,11 +5,13 @@
 
 #include "util/SaveDialog.h"
 
+#include <shlobj.h>
 #include <shobjidl.h>
 
 #include <cstdio>
 
 #include "util/Logger.h"
+#include "util/Paths.h"
 
 namespace snaplite::util {
 namespace {
@@ -17,10 +19,13 @@ namespace {
 // 不依赖 libuuid 里的符号：数值取自 shobjidl.h 的 DEFINE_GUID
 constexpr GUID kClsidFileSaveDialog = {0xc0b4e2f3, 0xba21, 0x4773, {0x8d, 0xba, 0x33, 0x5e, 0xc9, 0x46, 0xeb, 0x8b}};
 constexpr IID kIidFileSaveDialog = {0x84bccd23, 0x5fde, 0x4cdb, {0xae, 0xa4, 0xaf, 0x64, 0xb8, 0x3d, 0x78, 0xab}};
+constexpr IID kIidShellItem = {0x43826d1e, 0xe718, 0x42ee, {0xbc, 0x55, 0xa1, 0xe2, 0x61, 0xc3, 0x7b, 0xfe}};
 
 // SnapLite 另存为对话框专用的固定 GUID；与系统或其他程序的对话框互不共享记忆，
 // 并且每次显示前都 ClearClientData()，因此不会记住上次的目录
 constexpr GUID kClientGuid = {0x6f1c4a72, 0x3d5e, 0x4b08, {0x9a, 0x27, 0x51, 0xe0, 0xc3, 0x74, 0x88, 0x19}};
+
+std::wstring g_pictures_dir_for_test;
 
 // 空白字符：ASCII 空白、不间断空格、全角空格（不用 iswspace：MinGW 的 C 区域设置下结果不可靠）
 bool IsSpace(wchar_t c)
@@ -93,6 +98,28 @@ public:
             if (FAILED(hr)) log::ErrorW(L"SetFileName 失败 " + Hex(hr));
         }
 
+        // 默认目录：系统图片\截图；目录准备或 SetFolder 失败只记警告，仍按系统默认位置打开
+        if (SUCCEEDED(hr))
+        {
+            const std::wstring folder = DefaultSaveFolder();
+            if (!folder.empty())
+            {
+                IShellItem* item = nullptr;
+                const HRESULT h3 = SHCreateItemFromParsingName(folder.c_str(), nullptr, kIidShellItem,
+                                                               reinterpret_cast<void**>(&item));
+                if (SUCCEEDED(h3) && item)
+                {
+                    const HRESULT h4 = dialog->SetFolder(item);
+                    if (FAILED(h4)) log::WarnW(L"SetFolder 失败 " + Hex(h4));
+                    item->Release();
+                }
+                else
+                {
+                    log::WarnW(L"创建默认保存目录项失败 " + Hex(h3));
+                }
+            }
+        }
+
         if (SUCCEEDED(hr))
         {
             hr = dialog->Show(owner);
@@ -158,6 +185,52 @@ std::wstring DefaultSaveName(const SYSTEMTIME& t)
     std::swprintf(buf, 64, L"SnapLite_%04d%02d%02d_%02d%02d%02d.png",
                   t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
     return buf;
+}
+
+void SetPicturesDirForTest(const std::wstring& root)
+{
+    g_pictures_dir_for_test = root;
+}
+
+std::wstring DefaultSaveFolder()
+{
+    std::wstring pictures = g_pictures_dir_for_test;
+    if (pictures.empty())
+    {
+        wchar_t buf[MAX_PATH]{};
+        const HRESULT hr = SHGetFolderPathW(nullptr, CSIDL_MYPICTURES | CSIDL_FLAG_CREATE, nullptr,
+                                            SHGFP_TYPE_CURRENT, buf);
+        if (FAILED(hr) || buf[0] == L'\0')
+        {
+            log::WarnW(L"获取系统图片目录失败，保存对话框使用系统默认位置");
+            return {};
+        }
+        pictures = buf;
+    }
+
+    // 去掉末尾分隔符（盘符根目录如 F:\ 保留）
+    while (pictures.size() > 3 && (pictures.back() == L'\\' || pictures.back() == L'/'))
+        pictures.pop_back();
+    if (pictures.empty())
+        return {};
+
+    const std::wstring shots = pictures + L"\\截图";
+    if (paths::EnsureDir(shots))
+    {
+        // EnsureDir 把同名文件占位也视为已存在，这里再确认确实是目录
+        const DWORD attr = GetFileAttributesW(shots.c_str());
+        if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY))
+            return shots;
+    }
+
+    // 子目录创建失败：退回图片根目录；根目录也不存在时放弃（使用系统默认位置）
+    if (paths::FileExists(pictures))
+    {
+        log::WarnW(L"创建默认截图目录失败，退回图片目录：" + shots);
+        return pictures;
+    }
+    log::WarnW(L"默认保存目录不可用：" + shots);
+    return {};
 }
 
 bool IsValidFileName(const std::wstring& name)

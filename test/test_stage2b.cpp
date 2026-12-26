@@ -4,7 +4,9 @@
 #include <doctest/doctest.h>
 
 #include <cstring>
+#include <filesystem>
 #include <string>
+#include <system_error>
 
 #include "test_util.h"
 
@@ -532,7 +534,47 @@ TEST_CASE("Clipboard：SetText 写 CF_UNICODETEXT（含结尾零）")
 
 // ============ SaveDialog（N5） ============
 
+#include "util/Paths.h"
 #include "util/SaveDialog.h"
+
+TEST_CASE("SaveDialog：默认保存目录为 图片\\截图，自动创建，失败退回图片根")
+{
+    using namespace snaplite::util;
+    using namespace snaplite::paths;
+    wchar_t tmp[MAX_PATH]{};
+    REQUIRE(GetTempPathW(MAX_PATH, tmp) > 0);
+    const std::wstring base = std::wstring(tmp) + L"SnapLiteSaveDialogTest_" + std::to_wstring(GetCurrentProcessId());
+    std::error_code ec;
+    std::filesystem::remove_all(base, ec);
+
+    struct ResetPicturesDir
+    {
+        ~ResetPicturesDir() { SetPicturesDirForTest(L""); }
+    } reset;
+
+    // 1. 图片根目录不存在时自动创建「截图」子目录
+    const std::wstring root = base + L"\\pics";
+    const std::wstring shots = root + L"\\截图";
+    SetPicturesDirForTest(root);
+    CHECK(DefaultSaveFolder() == shots);
+    CHECK(FileExists(shots));
+
+    // 2. 「截图」被同名文件占用导致创建失败：退回图片根目录
+    const std::wstring root2 = base + L"\\pics2";
+    REQUIRE(EnsureDir(root2));
+    const std::wstring blocked = root2 + L"\\截图";
+    HANDLE h = CreateFileW(blocked.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    REQUIRE(h != INVALID_HANDLE_VALUE);
+    CloseHandle(h);
+    SetPicturesDirForTest(root2);
+    CHECK(DefaultSaveFolder() == root2);
+
+    // 3. 根目录末尾带分隔符也能正确拼接
+    SetPicturesDirForTest(root + L"\\");
+    CHECK(DefaultSaveFolder() == shots);
+
+    std::filesystem::remove_all(base, ec);
+}
 
 TEST_CASE("SaveDialog：默认文件名与文件名合法性")
 {

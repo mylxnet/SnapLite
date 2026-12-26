@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<title>SnapLite v1.0.1 交互 Demo</title>
+<title>SnapLite v1.0.2 交互 Demo</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;background:#e7e9ee;color:#1f2329;font-size:13px}
@@ -91,7 +91,7 @@ kbd{font-family:Consolas,monospace;font-size:12px;background:#fff;border:1px sol
 </head>
 <body>
 <div class="top">
-  <h1>SnapLite v1.0.1</h1>
+  <h1>SnapLite v1.0.2</h1>
   <span class="tip">按 <kbd id="hkTip">Ctrl+Shift+O</kbd> 截图，或点击右下角托盘图标</span>
 </div>
 
@@ -172,7 +172,7 @@ kbd{font-family:Consolas,monospace;font-size:12px;background:#fff;border:1px sol
       <div class="row"><label>鉴权头值</label><input type="text" id="hv"></div>
       <div class="row"><label>开机自启</label><label><input type="checkbox" id="auto"> 开机后自动运行</label></div>
     </div>
-    <div class="ft"><span class="sig">v1.0.1 by Mr lin</span><button class="btn pri" id="setOk">保存</button><button class="btn" data-close="mSet">取消</button></div>
+    <div class="ft"><span class="sig">v1.0.2 by Mr lin</span><button class="btn pri" id="setOk">保存</button><button class="btn" data-close="mSet">取消</button></div>
   </div>
 </div>
 
@@ -181,7 +181,7 @@ kbd{font-family:Consolas,monospace;font-size:12px;background:#fff;border:1px sol
   <div class="dlg help" style="width:480px">
     <div class="hd">帮助手册<button data-close="mHelp" style="border:0;background:none;font-size:16px;cursor:pointer">×</button></div>
     <div class="bd"><table id="helpTb"></table></div>
-    <div class="ft"><span class="sig">v1.0.1 by Mr lin</span><button class="btn" data-close="mHelp">关闭</button></div>
+    <div class="ft"><span class="sig">v1.0.2 by Mr lin</span><button class="btn" data-close="mHelp">关闭</button></div>
   </div>
 </div>
 
@@ -192,7 +192,7 @@ kbd{font-family:Consolas,monospace;font-size:12px;background:#fff;border:1px sol
     <div class="bd about">
       <svg viewBox="0 0 64 64" width="56" height="56"><rect x="2" y="2" width="60" height="60" rx="14" fill="#4B3FE3"/><path d="M14 24v-8a2 2 0 0 1 2-2h8M40 14h8a2 2 0 0 1 2 2v8M50 40v8a2 2 0 0 1-2 2h-8M24 50h-8a2 2 0 0 1-2-2v-8" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M23 27h18M23 33h18M23 39h11" stroke="#fff" stroke-width="4" stroke-linecap="round"/></svg>
       <div style="font-size:16px;font-weight:600;margin-top:8px">SnapLite</div>
-      <div class="ver">v1.0.1 by Mr lin</div>
+      <div class="ver">v1.0.2 by Mr lin</div>
       <div class="stack">C++20 · Win32 · Direct2D<br>Tesseract 5 · ZXing-cpp<br>MIT License</div>
     </div>
     <div class="ft"><button class="btn" data-close="mAbout">关闭</button></div>
@@ -254,7 +254,7 @@ function drawDesktop(){
     c.fillStyle='#1f2329';c.font='600 14px "Microsoft YaHei UI",sans-serif';c.textBaseline='top';c.fillText('扫码访问',cx+16,y+16);
     const q1=drawQR(c,cx+(cw-126)/2+12,y+56,6,7);qrs.push({...q1,v:'https://github.com/mylxnet/SnapLite'});
     c.fillStyle='#5b6270';c.font='12px "Microsoft YaHei UI",sans-serif';c.fillText('项目主页',cx+(cw-48)/2,y+q1.h+64);
-    if(ch>360){const q2=drawQR(c,cx+(cw-84)/2+8,y+q1.h+104,4,31);qrs.push({...q2,v:'SnapLite v1.0.1 by Mr lin'});
+    if(ch>360){const q2=drawQR(c,cx+(cw-84)/2+8,y+q1.h+104,4,31);qrs.push({...q2,v:'SnapLite v1.0.2 by Mr lin'});
       c.fillText('版本信息',cx+(cw-48)/2,q2.y+q2.h+8)}
   }
 }

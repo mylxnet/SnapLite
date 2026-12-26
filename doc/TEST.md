@@ -1,6 +1,6 @@
 # SnapLite 测试文档
 
-> 版本 v1.0.1 · 日期 2026-12-24 · 依据各阶段开发与测试记录及实际运行结果整理。
+> 版本 v1.0.2 · 日期 2026-12-26 · 依据各阶段开发与测试记录及实际运行结果整理。
 
 ## 一、测试方式
 
@@ -36,21 +36,23 @@
 
 最终结果：
 
-- CodeBuddy：**114 / 114 用例、939 / 939 断言通过**。
-- TRAE：**497 / 497 用例、62,126 / 62,126 断言通过**。
+- CodeBuddy v1.0.0 基线：114 / 114 用例、939 / 939 断言通过。
+- CodeBuddy v1.0.2（2026-12-26）：**115 / 115 用例、946 / 946 断言通过**（新增默认保存目录用例 1 个）。
+- TRAE v1.0.0 基线：497 / 497 用例、62,126 / 62,126 断言通过；v1.0.2 未重跑。
 - 所有阶段回归均为 0 失败；阶段 4b / 5 起测试从 `/tmp` 等非项目目录运行，确认语言包路径不再依赖当前目录。
 
 ## 三、发布前实测
 
 | 项 | 方法 | 结果 |
 |---|---|---|
-| exe 体积（v1.0.1） | `stat -c%s dist/SnapLite_v1.0.1.exe` | 9,404,416 字节（约 9.0 MB / 8.97 MiB） |
-| DLL 依赖（v1.0.0 基线） | `x86_64-w64-mingw32-objdump -p` | 只有系统 DLL：KERNEL32、USER32、GDI32、ADVAPI32、SHELL32、COMCTL32、OLE32、D2D1、DWrite、WINHTTP、WS2_32、PSAPI、DBGHELP、msvcrt；v1.0.1 未重测 |
-| 自检（v1.0.1） | `dist/SnapLite_v1.0.1.exe --selftest` | `OCR: SnapLite 2026`、`QR: https://github.com/mylxnet/SnapLite`，与 `scripts/test.sh` 的校验一致 |
-| 托盘空闲内存（v1.0.0 基线） | `--background` 启动 12 秒后读取 | 工作集 12.7 MB、私有内存 2.5 MB；v1.0.1 未重测 |
-| 连续截图内存（v1.0.0 基线） | `--memtest 20` | 工作集 37.0 → 38.1 MB（+1.08 MB），20 轮无持续上涨；v1.0.1 未重测 |
-| 版本资源（v1.0.1） | Windows `GetFileVersionInfo` | `FileVersion=1.0.1`、`ProductVersion=1.0.1`、`FileDescription=SnapLite Screenshot OCR Tool`、`OriginalFilename=SnapLite_v1.0.1.exe` |
-| 打包产物（v1.0.1） | `bash scripts/package.sh` | `SnapLite_v1.0.1.exe`（9,404,416 字节，SHA256 `632c44740fe9dc94927154114491a8220fab78384ff99f61c0212ebb748f8ad3`）、`SnapLite_v1.0.1_portable.zip`（7,947,417 字节，SHA256 `cc6967ad7d8efcbab4b3c038e393cf01e348134e8d9430585eabea7431f398d1`） |
+| exe 体积（v1.0.2） | `stat -c%s dist/SnapLite_v1.0.2.exe` | 9,418,240 字节（约 9.0 MB / 8.98 MiB） |
+| DLL 依赖（v1.0.0 基线） | `x86_64-w64-mingw32-objdump -p` | 只有系统 DLL：KERNEL32、USER32、GDI32、ADVAPI32、SHELL32、COMCTL32、OLE32、D2D1、DWrite、WINHTTP、WS2_32、PSAPI、DBGHELP、msvcrt；v1.0.1 / v1.0.2 未重测 |
+| 自检（v1.0.2） | `dist/SnapLite_v1.0.2.exe --selftest` | `OCR: SnapLite 2026`、`QR: https://github.com/mylxnet/SnapLite`，与 `scripts/test.sh` 的校验一致 |
+| 托盘空闲内存（v1.0.0 基线） | `--background` 启动 12 秒后读取 | 工作集 12.7 MB、私有内存 2.5 MB；v1.0.1 / v1.0.2 未重测 |
+| 连续截图内存（v1.0.0 基线） | `--memtest 20` | 工作集 37.0 → 38.1 MB（+1.08 MB），20 轮无持续上涨；v1.0.1 / v1.0.2 未重测 |
+| 版本资源（v1.0.2） | Windows `GetFileVersionInfo` | `FileVersion=1.0.2`、`ProductVersion=1.0.2`、`FileDescription=SnapLite Screenshot OCR Tool`、`OriginalFilename=SnapLite_v1.0.2.exe` |
+| 图标资源（v1.0.2） | 解析 exe `.rsrc` + `ExtractAssociatedIcon` | `RT_ICON` 7 个、`RT_GROUP_ICON` ID 1 含 7 个尺寸；提取的 32×32 图标含墨绿底 `#0E3B2E` 像素（727 个）、无旧紫色像素 |
+| 打包产物（v1.0.2） | `bash scripts/package.sh` | `SnapLite_v1.0.2.exe`（9,418,240 字节，SHA256 `2f44e3eab3e3c4bd5e58c004adf97c45cb104e080b44c84a76292f0a4e2a7dcc`）、`SnapLite_v1.0.2_portable.zip`（7,959,767 字节，SHA256 `5776e6180e49fd623156c13e983141112434a67087e2fc875254d9946ce3542a`） |
 
 ## 四、用户验收发现并修复的问题
 
@@ -75,11 +77,26 @@
 6. **语言包下载依赖网络**。首次识别需联网；镜像或 GitHub 不可达时需手动放置 `.traineddata`。
 7. **没有安装器**。只提供单文件 exe 和便携版 zip；不写注册表安装项（开机自启除外），卸载即删除文件。
 8. **托盘空闲内存目标已满足但样本有限**。当前实测工作集 12.7 MB，低于 15 MB 目标；长时间待机、反复开关设置 / 帮助 / 关于的内存变化未做 24 小时级观察。
-9. **v1.0.1 的另存为对话框未做实机交互验收**。自动测试只覆盖纯逻辑，未弹出真实 `IFileSaveDialog`；输入无扩展名文件名、切换 PNG / JPG 类型后的实际扩展名需由用户在 Windows 上亲手确认。
+9. **v1.0.1 / v1.0.2 的另存为对话框与新图标未做实机交互验收**。自动测试只覆盖目录路径逻辑，未弹出真实 `IFileSaveDialog`；默认打开 `系统图片\截图`、输入无扩展名文件名、切换 PNG / JPG 后的扩展名，以及托盘 / 窗口新图标显示需由用户在 Windows 上亲手确认。
 
-## 六、v1.0.1 变更验证与踩坑记录
+## 六、v1.0.1 / v1.0.2 变更验证与踩坑记录
 
-### 验证结果（2026-12-24）
+### v1.0.2 验证结果（2026-12-26）
+
+- 改动：`SaveDialog` 新增 `DefaultSaveFolder()`（系统「图片」下的 `截图`，自动创建，失败退回图片根目录；`SetFolder` 设置默认目录，仍 `ClearClientData()` 不记忆上次目录）；`TrayIcon` 改用 `LoadImageW` 按 `SM_CXSMICON` / `SM_CYSMICON` 加载；`src/res/app.ico` 替换为「双框复制」新图标（7 尺寸）；版本号同步为 v1.0.2。
+- `bash scripts/build.sh`：CMake 配置与 MinGW-w64 Release 编译通过，输出 `SnapLite_v1.0.2.exe`、`SnapLite_tests.exe`。
+- `bash scripts/test.sh`：doctest **115 / 115 用例、946 / 946 断言通过**；`--selftest` 输出 `OCR: SnapLite 2026`、`QR: https://github.com/mylxnet/SnapLite`，校验通过。
+- Windows `GetFileVersionInfo`：`FileVersion=1.0.2`、`ProductVersion=1.0.2`、`OriginalFilename=SnapLite_v1.0.2.exe`；`.rsrc` 中 `RT_ICON` 7 个、`RT_GROUP_ICON` 1 组 7 项，提取的 32×32 图标为墨绿底新图标。
+- `bash scripts/package.sh`：生成 `dist/SnapLite_v1.0.2.exe` 与 `dist/SnapLite_v1.0.2_portable.zip`，大小与 SHA256 见第三节。
+
+### 踩坑：目录位置被同名文件占用时 EnsureDir 误判成功
+
+- **现象**：单元测试把 `图片\截图` 的位置放成同名文件后，`DefaultSaveFolder()` 仍返回该路径，没有退回图片根目录。
+- **根因**：`paths::EnsureDir` 把 `CreateDirectoryW` 返回的 `ERROR_ALREADY_EXISTS` 一律当成功，未区分已存在的是目录还是同名文件。
+- **修复**：`DefaultSaveFolder` 在 `EnsureDir` 返回后再检查 `GetFileAttributesW` 是否含 `FILE_ATTRIBUTE_DIRECTORY`，不是目录则退回图片根目录；测试覆盖通过。
+- **教训**：判断目录已存在不能只看 `CreateDirectory` 的错误码，要确认路径属性是目录。
+
+### v1.0.1 验证结果（2026-12-24）
 
 - 改动：`src/util/SaveDialog.cpp` 在 `SetFileTypeIndex(1)` 后补 `SetDefaultExtension(L"png")`；`src/util/SaveDialog.h` 修正注释归因；`src/res/SnapLite.rc` 的版本资源改为数字 ID `1 VERSIONINFO`；版本号同步为 v1.0.1。
 - `bash scripts/build.sh`：CMake 配置与 MinGW-w64 Release 编译通过，输出 `SnapLite_v1.0.1.exe`、`SnapLite_tests.exe`。

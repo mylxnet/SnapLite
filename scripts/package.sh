@@ -5,8 +5,8 @@ set -eo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD_DIR="${HOME}/build/quickocr"
 DIST="${ROOT}/dist"
-EXE_NAME="SnapLite_v1.0.1.exe"
-ZIP_NAME="SnapLite_v1.0.1_portable.zip"
+EXE_NAME="SnapLite_v1.0.2.exe"
+ZIP_NAME="SnapLite_v1.0.2_portable.zip"
 
 mkdir -p "$DIST"
 cp "${BUILD_DIR}/${EXE_NAME}" "${DIST}/${EXE_NAME}"

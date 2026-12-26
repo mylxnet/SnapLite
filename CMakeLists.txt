@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 
 # 唯一版本号来源；vcpkg.json 的 version 只用于依赖清单，改动会使全部 vcpkg 依赖 ABI 失效并触发全量重编，故固定不随程序版本升级
-project(SnapLite VERSION 1.0.1 LANGUAGES C CXX RC)
+project(SnapLite VERSION 1.0.2 LANGUAGES C CXX RC)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)

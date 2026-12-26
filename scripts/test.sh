@@ -7,7 +7,7 @@ BUILD_DIR="${HOME}/build/quickocr"
 LOG_DIR="${BUILD_DIR}/logs"
 DIST="${ROOT}/dist"
 TEST_EXE="${BUILD_DIR}/SnapLite_tests.exe"
-EXE="${DIST}/SnapLite_v1.0.1.exe"
+EXE="${DIST}/SnapLite_v1.0.2.exe"
 RESULT="${DIST}/selftest_result.txt"
 mkdir -p "$LOG_DIR"
 

@@ -45,6 +45,7 @@ private:
     HWND hwnd_ = nullptr;
     HINSTANCE instance_ = nullptr;
     HICON icon_ = nullptr;
+    bool iconOwned_ = false;   // LoadImage 返回的图标需要 DestroyIcon；LoadIcon 的共享图标不需要
     bool added_ = false;
 };
 

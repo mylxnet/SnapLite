@@ -22,17 +22,36 @@ void CopyTip(wchar_t* dest, size_t count, const std::wstring& text)
     dest[count - 1] = L'\0';
 }
 
+// 托盘按系统小图标尺寸从 ICO 里选最接近的尺寸（高 DPI 更清晰），失败再退回 LoadIcon
+HICON LoadTrayIcon(HINSTANCE instance, bool& owned)
+{
+    owned = false;
+    if (!instance)
+        return nullptr;
+    const int cx = GetSystemMetrics(SM_CXSMICON);
+    const int cy = GetSystemMetrics(SM_CYSMICON);
+    HICON icon = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, cx, cy, LR_DEFAULTCOLOR));
+    if (icon)
+    {
+        owned = true;
+        return icon;
+    }
+    return LoadIconW(instance, MAKEINTRESOURCEW(1));
+}
+
 } // namespace
 
 TrayIcon::TrayIcon(HWND hwnd, HINSTANCE instance)
     : hwnd_(hwnd), instance_(instance)
 {
-    icon_ = LoadIconW(instance_, MAKEINTRESOURCEW(1));
+    icon_ = LoadTrayIcon(instance_, iconOwned_);
 }
 
 TrayIcon::~TrayIcon()
 {
     Remove();
+    if (iconOwned_ && icon_)
+        DestroyIcon(icon_);
 }
 
 bool TrayIcon::Add()
@@ -41,7 +60,7 @@ bool TrayIcon::Add()
         return true;
 
     if (!icon_ && instance_)
-        icon_ = LoadIconW(instance_, MAKEINTRESOURCEW(1));
+        icon_ = LoadTrayIcon(instance_, iconOwned_);
 
     NOTIFYICONDATAW nid{};
     nid.cbSize = sizeof(nid);
@@ -50,7 +69,7 @@ bool TrayIcon::Add()
     nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     nid.uCallbackMessage = CallbackMessage();
     nid.hIcon = icon_;
-    CopyTip(nid.szTip, CountOf(nid.szTip), L"SnapLite v1.0.1");
+    CopyTip(nid.szTip, CountOf(nid.szTip), L"SnapLite v1.0.2");
 
     const BOOL ok = Shell_NotifyIconW(NIM_ADD, &nid);
     added_ = ok != FALSE;
