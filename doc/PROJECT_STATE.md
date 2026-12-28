@@ -88,7 +88,7 @@
 
 - 不录音频、不做鼠标高亮、不引入 FFmpeg/WGC、不自动安装 N/KN 媒体功能包。
 - 本机无法验证 MF 管线、stride 方向、H.264 MFT 可用性与界面交互，需公司 Windows 端验收。
-- 按用户 2026-12-28 决定，`doc/DESIGN.md`、`doc/PROJECT.md`、本文件已随 `feature/record-v103` 分发，公司端 clone 后可读并据以排错；公司端可见 README / CHANGELOG / TEST / **DEPLOY** / **DESIGN / PROJECT / PROJECT_STATE** / 源码与原型。`doc/tasks/` 下的临时任务清单仍只留本机。
+- 按用户 2026-12-28 决定，`doc/DESIGN.md`、`doc/PROJECT.md`、本文件已随 `feature/record-v103` 分发，公司端 clone 后可读并据以排错；公司端可见 README / CHANGELOG / TEST / **DEPLOY** / **COMPANY_GUIDE（公司端操作总清单）** / **DESIGN / PROJECT / PROJECT_STATE** / 源码与原型。`doc/tasks/` 下的临时任务清单仍只留本机。
 - 设置对话框暂未提供录制热键 / 帧率 / 码率的编辑控件，需直接改 `settings.json`（键名 `RecordHotkey` / `RecordFps` / `RecordBitrateMbps`）。
 - 控制条收尾阶段用 `PBS_MARQUEE` 不确定态进度条而非百分比：`Finalize` 期间无真实可测进度，不伪造数字。
 
