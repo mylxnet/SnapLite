@@ -1,7 +1,8 @@
 # SnapLite v1.0.3 公司端（Windows）构建与验收指南
 
 > 适用版本：**v1.0.3**（区域录制）。
-> 开发与验收分工按**路径 C**：源码、脚本、文档在 macOS 侧产出并 push 到 `main`；**编译、单元测试、真实验收全部在公司 Windows 机器上完成**。macOS 侧不构建、不运行、不测试 Windows 程序。
+> 开发与验收分工按**路径 C**：源码、脚本、文档在 macOS 侧产出并 push 到**独立分支 `feature/record-v103`**；**编译、单元测试、真实验收全部在公司 Windows 机器上完成**。macOS 侧不构建、不运行、不测试 Windows 程序。
+> **分支策略（用户 2026-12-28 决定）**：验收期间远端 `main` 与现有 Release **始终保持 v1.0.2（`31342d2`）不变**；只有验收满意、由用户拍板后才合并进 `main` 并打 `v1.0.3` tag。若对区域录制不满意，远端无需任何回滚操作，分支可留可删。
 > 测试计划、用例清单与人工验收项见 [TEST.md](TEST.md) 第七节；功能与变更见 [CHANGELOG.md](../CHANGELOG.md)。
 
 ---
@@ -9,16 +10,17 @@
 ## 一、整体流程
 
 ```
-macOS 侧：改码 → 本地中文提交 → 说明内容后 push main
+macOS 侧：改码 → 本地中文提交 → 说明内容后 push feature/record-v103
                                       ↓
-公司端：git pull → WSL2 交叉编译 → doctest / --selftest → 打包
+公司端：拉取功能分支 → WSL2 交叉编译 → doctest / --selftest → 打包
                 → 按 TEST.md 第七节 12 项人工验收 → 回填发布前检查表
                                       ↓
-                        有问题则回修再 push（一轮一提交）
+        有问题则回修再 push 分支（一轮一提交）；满意后再合并 main + 打 v1.0.3 tag
 ```
 
 - git 是唯一同步通道；二进制产物（exe / zip）**不回传仓库**。
-- 推送、打 `v1.0.3` tag、发 Release 前先说明内容并等确认，不擅自执行；建议 Windows 端验收通过后再决定打 tag。
+- 验收期间 `main` 不动，所以不满意时**没有回滚成本**：远端从头到尾都是已验证的 v1.0.2。
+- 推送、合并 `main`、打 `v1.0.3` tag、发 Release 前先说明内容并等确认，不擅自执行。
 
 ---
 
@@ -55,15 +57,22 @@ MinGW-w64 交叉工具链下，硬件 MFT 的 GUID 通过 `__MINGW32__` / `__MIN
 
 ## 三、获取代码
 
+区域录制的代码在分支 `feature/record-v103` 上，`main` 仍是 v1.0.2，**必须切到功能分支**才能看到录制源码与本文档。
+
 ```bash
 # 首次
 git clone https://github.com/mylxnet/SnapLite.git
 cd SnapLite
-# 后续每轮
-git pull --ff-only origin main
+git fetch origin
+git checkout -b feature/record-v103 origin/feature/record-v103
+# 后续每轮（在该分支上）
+git pull --ff-only origin feature/record-v103
 git log -3 --oneline
+git branch --show-current        # 应输出 feature/record-v103
 git tag --list | tail -5
 ```
+
+核对点：`git branch --show-current` 必须是 `feature/record-v103`；若显示 `main`，`bash scripts/build.sh` 会编译出没有录制功能的 v1.0.2。
 
 若本机 git 尚未设置身份，先配置再提交（自动生成的 `admin@admindeMac-mini.local` 之类身份不会显示在 GitHub 贡献者里）：
 
@@ -110,12 +119,24 @@ cmake -S test_trae -B ~/build/snaplite_trae && cmake --build ~/build/snaplite_tr
    - 1080p 30 / 60 FPS 内存无持续增长。
 2. 把 doctest 用例数 / 断言数、TRAE 复核结果、exe 体积与 SHA256、DLL 依赖、版本资源、`--selftest` 结果回填 [TEST.md](TEST.md) 第七节末的「发布前检查回填」表。
 3. 若首帧上下颠倒或出现编码错误，先看 `%AppData%\SnapLite\logs\` 当天日志中的 HRESULT，按 `doc/PROJECT.md` 的 MF 管线说明排查（该文档为本地过程文档，不随 push 分发，需要时可单独索取）。
-4. 验收未通过的项按「一轮一提交」回修，再 `git pull` 复测，不要在公司端直接改源码后覆盖推送。
+4. 验收未通过的项按「一轮一提交」回修，再 `git pull --ff-only origin feature/record-v103` 复测，不要在公司端直接改源码后覆盖推送。
+5. **验收结论分两种**：不满意 → 不做任何远端操作，`main` 保持 v1.0.2；满意 → 通知 macOS 侧，经确认后按第六节合并与发布。
 
 ---
 
-## 六、发布规则（验收通过后）
+## 六、发布规则（仅验收满意、用户确认后执行）
 
+合并与打 tag 前先说明内容并等用户确认，macOS 侧不擅自执行：
+
+```bash
+git checkout main
+git pull --ff-only origin main
+git merge --ff-only feature/record-v103
+git tag v1.0.3
+git push origin main --tags
+```
+
+- **验收不满意时以上命令全部不执行**：远端 `main` 保持 v1.0.2，Release 不变；需要清理时再单独确认删除远端分支。
 - 打语义化 tag `v1.0.3`，建 GitHub Release；附件用 ASCII 文件名 `SnapLite_v1.0.3.exe` / `SnapLite_v1.0.3_portable.zip`，附 SHA256 与下载 / 用法说明。
 - 版本号三处一致：`CMakeLists.txt` ↔ 界面（`version.h` 派生 + `by Mr lin`）↔ README / CHANGELOG / 产物名。
 - 发布文档（README / CHANGELOG / TEST / 本文件）与代码同步；`.gitignore` 明确把 `doc/DESIGN.md`、`doc/PROJECT.md`、`doc/PROJECT_STATE.md` 列为「开发过程文档（只留本机，不上传）」，公司端看不到这三份属预期行为。
@@ -133,3 +154,4 @@ cmake -S test_trae -B ~/build/snaplite_trae && cmake --build ~/build/snaplite_tr
 | `test.sh` 提示 exe 不存在 | 先跑 `build.sh`，再跑 `package.sh`，最后 `test.sh` |
 | 提示缺少 H.264 编码器 | Windows N/KN 精简版或 MF 组件被裁剪，安装「媒体功能包」后重试；程序不会静默产出坏文件 |
 | 录制热键不生效 | `RecordHotkey` 与截图热键冲突或被占用，改 `%AppData%\SnapLite\settings.json`；冲突时启动会有中文气泡提示 |
+| 拉下来没有 `src/record/`、README 还是 v1.0.2 | 停在 `main` 了；`git checkout -b feature/record-v103 origin/feature/record-v103` 后重拉 |
