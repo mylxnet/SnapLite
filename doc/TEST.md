@@ -1,6 +1,7 @@
 # SnapLite 测试文档
 
-> 版本 v1.0.2 · 日期 2026-12-26 · 依据各阶段开发与测试记录及实际运行结果整理。
+> 版本 v1.0.3 · 日期 2026-12-28 · 依据各阶段开发与测试记录及实际运行结果整理。
+> 第二至六节为 v1.0.2 及更早版本的**历史实测结果**，保持原样留档；v1.0.3 的用例与验收计划见第七节，运行后回填用例数、断言数与实测数据。Windows 端环境搭建见 [DEPLOY.md](DEPLOY.md)。
 
 ## 一、测试方式
 
@@ -120,7 +121,8 @@
 
 ## 七、v1.0.3 区域录制（进行中，待 Windows 端运行验证）
 
-> 本机 macOS 按路径 C 只产源码、脚本与文档，不构建、不运行、不测试；以下用例与验收项均需在用户的 Windows 环境执行。
+> 本机 macOS 按路径 C 只产源码、脚本与文档，不构建、不运行、不测试；以下用例与验收项均需在用户的 Windows 环境执行，环境搭建与命令见 [DEPLOY.md](DEPLOY.md)。
+> 第 3 步接入层（窗口、遮罩、控制条、双热键）没有新增可在 macOS 侧编译的纯逻辑用例；其行为由本节末尾 12 项人工验收清单覆盖。
 
 ### 第 1 步已新增纯逻辑用例（`test/test_record.cpp`）
 
@@ -165,3 +167,14 @@
 10. 控制条可拖动、计时随暂停冻结、停止期间显示「正在生成视频」不确定态；`WDA_EXCLUDEFROMCAPTURE` 生效时控制条完全不入画。
 11. 设置窗口录入快捷键期间两个热键均暂停，关闭后恢复；把 `RecordHotkey` 改成与截图热键相同时启动有中文提示且不注册；保存设置后 `RecordFps` / `RecordBitrateMbps` 不被清空。
 12. 录制期间点托盘「退出」不吞掉 `WM_QUIT`；放弃后临时文件删除，托盘文案符合 `PROJECT.md` §5。
+
+### 发布前检查回填（v1.0.3，Windows 端执行后补）
+
+| 项 | 方法 | 结果 |
+|---|---|---|
+| doctest 用例 / 断言 | `bash scripts/test.sh` 的 `[doctest]` 汇总 | 待回填 |
+| TRAE 独立复核 | `cmake -S test_trae -B ~/build/snaplite_trae && cmake --build ~/build/snaplite_trae` 后运行 | 待回填 |
+| exe 体积 / SHA256 | `bash scripts/package.sh` 末尾输出 | 待回填 |
+| DLL 依赖 | `x86_64-w64-mingw32-objdump -p dist/SnapLite_v1.0.3.exe` | 待回填：应仍只有系统 DLL，可含 `mfplat` / `mfreadwrite` |
+| 版本资源 | Windows `GetFileVersionInfo` | 待回填：应为 `1.0.3` |
+| 自检 | `dist/SnapLite_v1.0.3.exe --selftest` | 待回填：既有 OCR / QR 结果不回退 |

@@ -1,0 +1,135 @@
+# SnapLite v1.0.3 公司端（Windows）构建与验收指南
+
+> 适用版本：**v1.0.3**（区域录制）。
+> 开发与验收分工按**路径 C**：源码、脚本、文档在 macOS 侧产出并 push 到 `main`；**编译、单元测试、真实验收全部在公司 Windows 机器上完成**。macOS 侧不构建、不运行、不测试 Windows 程序。
+> 测试计划、用例清单与人工验收项见 [TEST.md](TEST.md) 第七节；功能与变更见 [CHANGELOG.md](../CHANGELOG.md)。
+
+---
+
+## 一、整体流程
+
+```
+macOS 侧：改码 → 本地中文提交 → 说明内容后 push main
+                                      ↓
+公司端：git pull → WSL2 交叉编译 → doctest / --selftest → 打包
+                → 按 TEST.md 第七节 12 项人工验收 → 回填发布前检查表
+                                      ↓
+                        有问题则回修再 push（一轮一提交）
+```
+
+- git 是唯一同步通道；二进制产物（exe / zip）**不回传仓库**。
+- 推送、打 `v1.0.3` tag、发 Release 前先说明内容并等确认，不擅自执行；建议 Windows 端验收通过后再决定打 tag。
+
+---
+
+## 二、公司端环境搭建
+
+### 2.1 系统与工具链
+
+| 项 | 要求 | 说明 |
+|---|---|---|
+| 操作系统 | Windows 10 / 11 x64 | 录制功能需系统自带 Media Foundation 的 H.264 编码器；N/KN 等精简版需装「媒体功能包」 |
+| WSL2 | Ubuntu 22.04（jammy） | `wsl --install -d Ubuntu-22.04`；仓库脚本在 WSL 内运行 |
+| 交叉编译器 | MinGW-w64 GCC 10+，**posix 线程模型** | `sudo apt install g++-mingw-w64-x86-64-posix`；`std::jthread` 需要 posix 线程 |
+| 构建工具 | CMake 3.22+、Ninja、Git、zip | `sudo apt install cmake ninja-build git zip` |
+| vcpkg | 默认 `/opt/vcpkg`，可用 `VCPKG_ROOT` 覆盖 | `CMakePresets.json` 的 `CMAKE_TOOLCHAIN_FILE` 指向 `/opt/vcpkg/scripts/buildsystems/vcpkg.cmake` |
+| 依赖 | 由 vcpkg 按 `vcpkg.json` 安装 | Tesseract、Leptonica、ZXing-cpp 2.3.0、nlohmann-json、doctest；首次编译较慢 |
+| 语言包 | `bash scripts/fetch-tessdata.sh` | 供 `--selftest` 与便携版打包使用 |
+
+> 国内网络环境建议一律配置国内镜像源（apt / vcpkg 二进制缓存 / GitHub 代理），避免首次依赖拉取失败；镜像配置写在本机环境或 CI 变量中，不改仓库脚本。
+
+### 2.2 关于 v1.0.3 新增的系统库
+
+录制只链接 Windows 自带系统库，不需要 vcpkg 新依赖：
+
+| 库 | 用途 |
+|---|---|
+| `mfplat` / `mfreadwrite` / `mfuuid` | Media Foundation Sink Writer（H.264/MP4 编码） |
+| `comctl32` | 悬浮控制条的不确定态进度条控件 |
+
+MinGW-w64 交叉工具链下，硬件 MFT 的 GUID 通过 `__MINGW32__` / `__MINGW64__` 条件编译跳过，走 Sink Writer 默认软件 MFT；若编译期报 MF 头文件缺失，优先检查 MinGW-w64 是否为完整版（含 `mfapi.h` / `mfreadwrite.h` / `mfidl.h`），**不要为此引入 vcpkg 依赖**。
+
+> **`vcpkg.json` 的 `version` 固定 `1.0.0`，不要随程序版本升到 `1.0.3`**：vcpkg 的 ABI 哈希包含清单版本，改它会让已缓存依赖全部失配并触发全量重编（历史踩坑见 [TEST.md](TEST.md) 第六节）。
+
+---
+
+## 三、获取代码
+
+```bash
+# 首次
+git clone https://github.com/mylxnet/SnapLite.git
+cd SnapLite
+# 后续每轮
+git pull --ff-only origin main
+git log -3 --oneline
+git tag --list | tail -5
+```
+
+若本机 git 尚未设置身份，先配置再提交（自动生成的 `admin@admindeMac-mini.local` 之类身份不会显示在 GitHub 贡献者里）：
+
+```bash
+git config user.name "你的名字"
+git config user.email "你的邮箱"
+```
+
+---
+
+## 四、构建、测试与打包
+
+全部在 WSL 内、仓库根目录执行：
+
+```bash
+bash scripts/build.sh      # CMake 配置 + MinGW-w64 Release 编译；中间产物在 ~/build/quickocr
+bash scripts/test.sh       # WSL 互操作运行 SnapLite_tests.exe（doctest）+ 主程序 --selftest
+bash scripts/package.sh   # 输出 dist/SnapLite_v1.0.3.exe 与 SnapLite_v1.0.3_portable.zip
+```
+
+TRAE 独立复核工程（只读复用 `src/`，另写用例）：
+
+```bash
+cmake -S test_trae -B ~/build/snaplite_trae && cmake --build ~/build/snaplite_trae
+```
+
+要点：
+
+- 构建中间文件放 `~/build/quickocr`，不写项目目录；`dist/` 与 `*.exe` / `*.zip` 被 `.gitignore` 排除。
+- `test.sh` 依赖 `~/build/quickocr/SnapLite_tests.exe` 与 `dist/SnapLite_v1.0.3.exe`，所以顺序是 **build → package → test**（或 build → test，此时会提示先 package）。
+- `v1.0.3` 新增用例在 `test/test_record.cpp`（R1–R15）与 `test_trae/test_trae_record.cpp`（T-REC-01..06）；两个测试目标都已登记 `src/record/*.cpp` 与 MF 系统库。
+- 版本号唯一来源是 `CMakeLists.txt` 的 `project(SnapLite VERSION 1.0.3 ...)`，`version.h`、exe 版本资源、托盘 tip、产物名由它派生。三处一致核对：CMakeLists ↔ 界面 ↔ 文档 / 产物名。
+
+---
+
+## 五、验收与回填
+
+1. 按 [TEST.md](TEST.md) 第七节 **「Windows 端人工验收清单」12 项**逐项执行，重点是：
+   - 首帧方向（无上下颠倒 / 镜像）与 `MF_MT_DEFAULT_STRIDE`；
+   - 遮罩、控制条、另存为对话框不入画；
+   - 多显示器负坐标与 125% / 150% DPI；
+   - 暂停 / 继续后时间戳连续、放弃删除文件；
+   - Windows N/KN 缺 H.264 MFT 时有中文提示且不产坏文件；
+   - 1080p 30 / 60 FPS 内存无持续增长。
+2. 把 doctest 用例数 / 断言数、TRAE 复核结果、exe 体积与 SHA256、DLL 依赖、版本资源、`--selftest` 结果回填 [TEST.md](TEST.md) 第七节末的「发布前检查回填」表。
+3. 若首帧上下颠倒或出现编码错误，先看 `%AppData%\SnapLite\logs\` 当天日志中的 HRESULT，按 `doc/PROJECT.md` 的 MF 管线说明排查（该文档为本地过程文档，不随 push 分发，需要时可单独索取）。
+4. 验收未通过的项按「一轮一提交」回修，再 `git pull` 复测，不要在公司端直接改源码后覆盖推送。
+
+---
+
+## 六、发布规则（验收通过后）
+
+- 打语义化 tag `v1.0.3`，建 GitHub Release；附件用 ASCII 文件名 `SnapLite_v1.0.3.exe` / `SnapLite_v1.0.3_portable.zip`，附 SHA256 与下载 / 用法说明。
+- 版本号三处一致：`CMakeLists.txt` ↔ 界面（`version.h` 派生 + `by Mr lin`）↔ README / CHANGELOG / 产物名。
+- 发布文档（README / CHANGELOG / TEST / 本文件）与代码同步；`.gitignore` 明确把 `doc/DESIGN.md`、`doc/PROJECT.md`、`doc/PROJECT_STATE.md` 列为「开发过程文档（只留本机，不上传）」，公司端看不到这三份属预期行为。
+
+---
+
+## 七、常见问题
+
+| 症状 | 原因 / 处理 |
+|---|---|
+| `cmake --preset mingw-release` 找不到 vcpkg | 确认 `/opt/vcpkg` 存在，或设 `VCPKG_ROOT` 与 `VCPKG_INSTALLED_DIR`；`CMakePresets.json` 里 `CMAKE_TOOLCHAIN_FILE` 硬编码为 `/opt/vcpkg` |
+| 首次配置极慢 / zlib 反复重生成 ninja 清单 | 检查是否误改了 `vcpkg.json` 的 `version`；回退 `1.0.0` 后清理 `~/build/quickocr/vcpkg_installed` 重建 |
+| `std::jthread` / `<jthread>` 相关编译错误 | MinGW-w64 必须是 posix 线程模型的 GCC 10+，且 CMake 使用 C++20 |
+| 链接报 `mfplat` / `mfreadwrite` / `mfuuid` 找不到 | 更新完整版 MinGW-w64；这三个是 Windows 系统库，由工具链提供，不是 vcpkg 包 |
+| `test.sh` 提示 exe 不存在 | 先跑 `build.sh`，再跑 `package.sh`，最后 `test.sh` |
+| 提示缺少 H.264 编码器 | Windows N/KN 精简版或 MF 组件被裁剪，安装「媒体功能包」后重试；程序不会静默产出坏文件 |
+| 录制热键不生效 | `RecordHotkey` 与截图热键冲突或被占用，改 `%AppData%\SnapLite\settings.json`；冲突时启动会有中文气泡提示 |
