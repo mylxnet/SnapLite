@@ -13,6 +13,7 @@ public:
     enum Command : UINT
     {
         kCmdCapture = 1,
+        kCmdRecord,                // v1.0.3 区域录制
         kCmdSettings,
         kCmdHelp,
         kCmdAbout,

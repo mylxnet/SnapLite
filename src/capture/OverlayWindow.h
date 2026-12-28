@@ -31,13 +31,15 @@ namespace snaplite::capture {
 // 坐标全部是截图坐标（物理像素，原点 = 窗口左上角 = 截图位图 (0,0)）。
 class OverlayWindow {
 public:
-    enum class EndReason { None, Cancelled, Confirmed, Copied, Saved, PanelDone };
+    enum class EndReason { None, Cancelled, Confirmed, Copied, Saved, PanelDone, Record };
 
-    // clipboard / saveDialog / settings 为 nullptr 时使用系统实现 / 不读写设置
+    // clipboard / saveDialog / settings 为 nullptr 时使用系统实现 / 不读写设置。
+    // v1.0.3：recordMode = true 时进入区域录制框选（精简两项工具栏、Enter/双击确认、不写标注样式）。
+    // 默认 false，既有截图会话与 115 个单测调用签名不变。
     OverlayWindow(HINSTANCE instance, Image shot, const VirtualScreen& vs,
                   std::vector<MonitorDesc> monitors,
                   util::IClipboard* clipboard = nullptr, util::ISaveDialog* saveDialog = nullptr,
-                  settings::Settings* settings = nullptr);
+                  settings::Settings* settings = nullptr, bool recordMode = false);
     ~OverlayWindow();
 
     OverlayWindow(const OverlayWindow&) = delete;
@@ -162,6 +164,7 @@ private:
     annotate::StyleState initialStyle_;               // 会话开始时的样式，用于判断是否需要保存
     settings::Settings* settings_ = nullptr;          // 可为空（测试）：不读不写设置
     bool styleChanged_ = false;
+    bool recordMode_ = false;                        // v1.0.3 录制框选模式
     annotate::Tool activeTool_ = annotate::Tool::None;
     bool drawing_ = false;
     annotate::Annotation drafting_;

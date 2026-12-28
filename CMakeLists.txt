@@ -91,7 +91,7 @@ set(SNAPLITE_CORE_SOURCES
     src/record/RecordController.cpp
 )
 # 阶段 2a：截图会话（遮罩窗口依赖 D2D / DWrite）
-# 注：src/record/RecordControlBar.cpp 在第 3 步接入窗口时才登记，避免 CMake 引用不存在的文件
+# v1.0.3 第 3 步：录制控制条窗口依赖 comctl32 的进度条控件
 set(SNAPLITE_CAPTURE_SOURCES
     src/ui/D2D.cpp
     src/ui/ToolbarView.cpp
@@ -99,6 +99,7 @@ set(SNAPLITE_CAPTURE_SOURCES
     src/ui/ResultPanelView.cpp
     src/capture/OverlayWindow.cpp
     src/capture/CaptureSession.cpp
+    src/record/RecordControlBar.cpp
 )
 
 add_executable(SnapLite WIN32
@@ -187,6 +188,7 @@ target_link_libraries(SnapLite_tests PRIVATE
     dwrite
     windowscodecs
     winhttp
+    comctl32
     gdi32
     user32
     shell32

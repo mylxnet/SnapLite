@@ -10,7 +10,8 @@ namespace snaplite::ui {
 enum class ToolId {                         // 顺序即 demo 中从左到右的顺序
     Rect, Ellipse, Arrow, Pen, Text, Mosaic,   // 标注工具（2b 只显示，点击无效果，阶段 3 接入）
     Sep1, Undo, Sep2, Ocr, Qr, Sep3,           // Undo / Ocr / Qr 在 2b 置灰
-    Save, Cancel, Copy
+    Save, Cancel, Copy,
+    Record                                     // v1.0.3 录制模式专用按钮（不属于 DefaultToolbar 15 项）
 };
 struct ToolItem {
     ToolId id = ToolId::Rect;
@@ -22,6 +23,9 @@ struct ToolItem {
 
 // 返回 demo 顺序的 15 项（含 3 个分隔线）；tooltip 为中文，含快捷键，如 L"保存 (Ctrl+S)"
 std::vector<ToolItem> DefaultToolbar();
+// v1.0.3 录制框选专用精简工具栏（2 项）：开始录制 / 取消。
+// 不影响 DefaultToolbar 的项数、顺序与下标，既有布局/命中测试直接复用。
+std::vector<ToolItem> RecordToolbar();
 
 struct ToolbarMetrics { int button = 32, sepWidth = 9, padding = 4, gap = 2; };   // DIP，按 DPI 缩放后使用
 ToolbarMetrics ScaleMetrics(unsigned dpi);                // 四舍五入；96 → 原值

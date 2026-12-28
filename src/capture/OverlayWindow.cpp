@@ -30,6 +30,8 @@ const D2D1_COLOR_F kPanelBg{20.0f / 255.0f, 22.0f / 255.0f, 28.0f / 255.0f, 0.8f
 
 // 未开始框选时的顶部提示（文案与 demo 一致，中间为全角空格）
 constexpr const wchar_t* kHintText = L"拖拽框选截图区域\u3000ESC 取消";
+// v1.0.3 录制框选的顶部提示（PROJECT.md §3.2）
+constexpr const wchar_t* kRecordHintText = L"拖动划定录制区域，Enter / 双击开始录制，ESC 取消";
 // 复制失败时的顶部提示（显示 3 秒）
 constexpr const wchar_t* kCopyFailText = L"剪贴板被占用，复制失败，可以改用保存";
 constexpr const wchar_t* kSaveFailText = L"无法打开保存对话框，请查看日志";
@@ -177,7 +179,7 @@ bool ToolCanDraw(annotate::Tool tool)
 OverlayWindow::OverlayWindow(HINSTANCE instance, Image shot, const VirtualScreen& vs,
                              std::vector<MonitorDesc> monitors,
                              util::IClipboard* clipboard, util::ISaveDialog* saveDialog,
-                             settings::Settings* settings)
+                             settings::Settings* settings, bool recordMode)
     : instance_(instance),
       shot_(std::move(shot)),
       virtualRect_(vs.bounds),
@@ -186,8 +188,9 @@ OverlayWindow::OverlayWindow(HINSTANCE instance, Image shot, const VirtualScreen
       selection_(Rect{0, 0, vs.bounds.w, vs.bounds.h}),
       clipboard_(clipboard),
       saveDialog_(saveDialog),
-      tools_(ui::DefaultToolbar()),
-      settings_(settings)
+      tools_(recordMode ? ui::RecordToolbar() : ui::DefaultToolbar()),
+      settings_(settings),
+      recordMode_(recordMode)
 {
     // 会话开始时从当前设置读取样式；没有设置对象时用 StyleState 默认值
     if (settings_)
@@ -408,10 +411,13 @@ void OverlayWindow::OnMouseDown(Point p, bool doubleClick)
     {
         const Rect sel = selection_.Current();
 
-        // 双击选区内 → 复制；选中标注工具时双击按普通按下处理（继续绘制），避免画图时意外退出（用户 2026-12-09 决定）
+        // 双击选区内 → 复制（录制模式为确认录制）；选中标注工具时按普通按下处理
         if (doubleClick && sel.Contains(p) && activeTool_ == annotate::Tool::None)
         {
-            DoCopy();
+            if (recordMode_)
+                Finish(EndReason::Record);
+            else
+                DoCopy();
             return;
         }
 
@@ -617,8 +623,9 @@ bool OverlayWindow::PointOnToolbar(Point p, int* index) const
 
 bool OverlayWindow::StyleBarShown() const
 {
-    // 工具选中时显示，取消选中隐藏；没有选区时工具栏本身也不显示
-    return ToolbarShown() && activeTool_ != annotate::Tool::None && !styleItems_.empty();
+    // 工具选中时显示，取消选中隐藏；没有选区时工具栏本身也不显示。
+    // 录制模式没有标注工具，属性栏恒不显示
+    return !recordMode_ && ToolbarShown() && activeTool_ != annotate::Tool::None && !styleItems_.empty();
 }
 
 ui::StyleBarMetrics OverlayWindow::StyleMetricsFor(Rect sel) const
@@ -709,6 +716,11 @@ void OverlayWindow::TriggerTool(int index)
         break;
     case ui::ToolId::Copy:
         DoCopy();
+        break;
+    case ui::ToolId::Record:
+        // 录制模式确认选区：记下局部坐标选区并结束遮罩会话，由 CaptureSession 换算后开录
+        if (selection_.Mode() == SelMode::Adjust)
+            Finish(EndReason::Record);
         break;
     case ui::ToolId::Undo:
         annotations_.Undo();
@@ -1689,7 +1701,8 @@ void OverlayWindow::Draw(ID2D1HwndRenderTarget* target)
     // 8. 提示条：未开始框选时的操作提示；复制失败的提示（3 秒）
     const Point center{screen_.w / 2, 0};
     if (selection_.Mode() == SelMode::Idle)
-        DrawTopHint(d2d_, target, kHintText, ScaleFor(Rect{center.x, center.y, 1, 1}), screen_.w);
+        DrawTopHint(d2d_, target, recordMode_ ? kRecordHintText : kHintText,
+                    ScaleFor(Rect{center.x, center.y, 1, 1}), screen_.w);
     else if (copyHintVisible_)
         DrawTopHint(d2d_, target, hintText_ ? hintText_ : kCopyFailText, ScaleFor(Rect{center.x, center.y, 1, 1}), screen_.w);
 
@@ -1804,9 +1817,17 @@ LRESULT OverlayWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 SyncToolbar();
                 RequestPaint(true);
             }
-            else if (wp == VK_RETURN || (ctrl && wp == 'C'))
+            else if (wp == VK_RETURN)
+            {
+                // 录制模式：Enter 确认选区开录，不复制到剪贴板
+                if (recordMode_)
+                    Finish(EndReason::Record);
+                else
+                    DoCopy();
+            }
+            else if (!recordMode_ && (ctrl && wp == 'C'))
                 DoCopy();
-            else if (ctrl && wp == 'S')
+            else if (!recordMode_ && ctrl && wp == 'S')
                 DoSave();
         }
         return 0;

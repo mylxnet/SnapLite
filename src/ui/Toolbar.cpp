@@ -41,6 +41,14 @@ std::vector<ToolItem> DefaultToolbar()
     };
 }
 
+std::vector<ToolItem> RecordToolbar()
+{
+    return {
+        {ToolId::Record, false, true, false, L"开始录制 (Enter / 双击选区)"},
+        {ToolId::Cancel, false, true, false, L"取消 (ESC)"},
+    };
+}
+
 ToolbarMetrics ScaleMetrics(unsigned dpi)
 {
     ToolbarMetrics m;

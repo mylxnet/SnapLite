@@ -45,6 +45,8 @@ file(GLOB OCR_SOURCES     CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/ocr/*.cpp")
 file(GLOB QR_SOURCES      CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/qr/*.cpp")
 file(GLOB SETTINGS_SOURCES CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/settings/*.cpp")
 file(GLOB DIALOGS_SOURCES CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/dialogs/*.cpp")
+# v1.0.3 区域录制：CaptureSession.cpp 已引用 record 层，独立复核工程需一并编译
+file(GLOB RECORD_SOURCES CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/record/*.cpp")
 
 # 工具链文件：直接 include mingw-w64.cmake 的内容（由 preset 引用时生效）
 # 测试文件：自动发现 test_trae_*.cpp（阶段 0/1/2a 全部一起编译）
@@ -62,6 +64,7 @@ add_executable(SnapLite_trae_tests
     ${ANNOTATE_SOURCES}
     ${OCR_SOURCES}
     ${QR_SOURCES}
+    ${RECORD_SOURCES}
 )
 
 target_include_directories(SnapLite_trae_tests PRIVATE
@@ -88,4 +91,8 @@ target_link_libraries(SnapLite_trae_tests PRIVATE
     gdi32
     user32
     advapi32
+    # v1.0.3 区域录制：Media Foundation 系统库（与主工程一致）
+    mfplat
+    mfreadwrite
+    mfuuid
 )

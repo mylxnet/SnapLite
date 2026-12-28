@@ -23,6 +23,7 @@ namespace {
 
 constexpr const wchar_t* kWindowClass = L"SnapLiteAppWindow";
 constexpr int kHotkeyId = 1;
+constexpr int kRecordHotkeyId = 2;      // v1.0.3 区域录制热键
 App* g_app = nullptr;
 
 } // namespace
@@ -79,6 +80,7 @@ int App::Run()
 
     tray_.SetTarget(hwnd_, instance_);
     hotkeys_.SetTarget(hwnd_, kHotkeyId);
+    recordHotkeys_.SetTarget(hwnd_, kRecordHotkeyId);
     if (!tray_.Add())
         log::ErrorW(L"托盘图标初始化失败");
 
@@ -99,6 +101,14 @@ int App::Run()
         tray_.ShowBalloon(L"SnapLite", L"快捷键配置无效，请到设置中更换");
     }
 
+    // v1.0.3：录制热键独立注册；失败只提示，不影响截图功能
+    {
+        std::wstring recordError;
+        if (!RegisterRecordHotkey(recordError))
+            tray_.ShowBalloon(L"SnapLite", L"录制快捷键 " + settings_.recordHotkey +
+                              L" 未生效：" + recordError);
+    }
+
     log::InfoW(L"SnapLite 已就绪");
 
     // 双击 exe 启动（非 --background）时直接进入框选；开机自启带 --background，只在托盘待命
@@ -113,6 +123,7 @@ int App::Run()
     }
 
     hotkeys_.Unregister();
+    recordHotkeys_.Unregister();
     tray_.Remove();
     DestroyWindow(hwnd_);
     hwnd_ = nullptr;
@@ -164,6 +175,9 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         case TrayIcon::kCmdCapture:
             StartCapture();
             break;
+        case TrayIcon::kCmdRecord:
+            StartRecord();
+            break;
         case TrayIcon::kCmdSettings:
             OpenSettings();
             break;
@@ -184,8 +198,13 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_HOTKEY:
         if (wp == kHotkeyId)
         {
-            log::InfoW(L"热键触发");
+            log::InfoW(L"截图热键触发");
             StartCapture();
+        }
+        else if (wp == kRecordHotkeyId)
+        {
+            log::InfoW(L"录制热键触发");
+            StartRecord();
         }
         return 0;
     case WM_DESTROY:
@@ -231,6 +250,7 @@ void App::OpenSettings()
             if (paused)
             {
                 hotkeys_.Unregister();
+                recordHotkeys_.Unregister();   // 录入快捷键期间两个全局热键都暂停
                 return;
             }
             // 恢复注册当前生效的设置；失败必须让用户看到
@@ -238,6 +258,9 @@ void App::OpenSettings()
             std::wstring error;
             if (!parsed.ok || !hotkeys_.Register(parsed.def, &error))
                 tray_.ShowBalloon(L"SnapLite", L"快捷键恢复注册失败，请到设置中更换");
+            std::wstring recordError;
+            if (!RegisterRecordHotkey(recordError))
+                tray_.ShowBalloon(L"SnapLite", L"录制快捷键恢复注册失败：" + recordError);
         });
     settingsDialogOpen_ = false;
 
@@ -349,11 +372,36 @@ void App::ApplySavedSettings(const settings::Settings& saved)
     if (!AutoStart::Apply(settings_.runAtStartup))
         tray_.ShowBalloon(L"SnapLite", L"开机自启设置失败，请检查系统权限");
 
+    // 截图热键变化后可能与录制热键冲突：先注销再按「不得与截图热键相同」规则重注册
+    recordHotkeys_.Unregister();
+    std::wstring recordError;
+    if (!RegisterRecordHotkey(recordError))
+        tray_.ShowBalloon(L"SnapLite", L"录制快捷键未生效：" + recordError);
+
     if (hotkeyChanged)
         tray_.ShowBalloon(L"SnapLite", L"设置已保存，快捷键 " +
                           settings::HotkeyDisplay(newParsed.def) + L" 已生效");
     else
         tray_.ShowBalloon(L"SnapLite", L"设置已保存");
+}
+
+bool App::RegisterRecordHotkey(std::wstring& error)
+{
+    const ParseResult shot = ParseHotkey(settings_.hotkey);
+    const ParseResult record = ParseHotkey(settings_.recordHotkey);
+    if (!record.ok)
+    {
+        error = L"录制快捷键配置无效，请检查 settings.json 的 RecordHotkey";
+        log::WarnW(error + L"：" + settings_.recordHotkey);
+        return false;
+    }
+    if (shot.ok && shot.def.mods == record.def.mods && shot.def.vk == record.def.vk)
+    {
+        error = L"与截图快捷键冲突，请更换 RecordHotkey";
+        log::WarnW(L"录制快捷键与截图快捷键相同，未注册：" + settings_.recordHotkey);
+        return false;
+    }
+    return recordHotkeys_.Register(record.def, &error);
 }
 
 // 有设置 / 帮助 / 关于窗口开着时切到该窗口（不进入框选，避免盖住正在做的设置）；否则进入框选
@@ -395,6 +443,32 @@ void App::StartCapture()
         break;
     default:
         break;   // 取消：不提示
+    }
+}
+
+void App::StartRecord()
+{
+    // 与 StartCapture 共用 CaptureSession 的串行锁；设置窗口打开时不进入
+    if (settingsDialogOpen_)
+        return;
+    if (capture::CaptureSession::IsRunning())
+        return;
+
+    capture::GdiScreenSource source;
+    const capture::CaptureSession::Outcome outcome =
+        capture::CaptureSession::RunRecord(instance_, source, settings_);
+
+    switch (outcome.result)
+    {
+    case capture::CaptureSession::Result::Recorded:
+        tray_.ShowBalloon(L"SnapLite", L"已生成视频：" + outcome.savedPath);
+        break;
+    case capture::CaptureSession::Result::RecordFailed:
+        tray_.ShowBalloon(L"SnapLite", L"录制失败：" +
+                          (outcome.error.empty() ? std::wstring(L"详见日志") : outcome.error));
+        break;
+    default:
+        break;   // 取消 / 放弃：不提示
     }
 }
 

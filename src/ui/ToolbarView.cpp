@@ -41,6 +41,8 @@ const IconSpec kIcons[] = {
     {ToolId::Save,    "M12 4v11M7 10l5 5 5-5M5 20h14"},
     {ToolId::Cancel,  "M6 6l12 12M18 6L6 18"},
     {ToolId::Copy,    "M5 12.5l4.5 4.5L19 7.5"},
+    // v1.0.3 录制：摄像机 + 中心圆点（24×24 viewBox，与 demo 的录制按钮同构）
+    {ToolId::Record,  "M3 8h12v8H3zM15 11l6-3v8l-6-3M8 12h3"},
 };
 
 // 解析 SVG path 的 d 属性（只支持 demo 用到的 M L H V A Z 及其小写形式），写入 D2D sink

@@ -24,6 +24,8 @@ private:
     bool background_ = false;
     LRESULT HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     void StartCapture();   // 热键 / 托盘「立即截图」：运行截图会话并按结果弹气泡
+    void StartRecord();    // v1.0.3 热键 / 托盘「录制区域」：运行录制会话并按结果弹气泡
+    bool RegisterRecordHotkey(std::wstring& error);   // 检测与截图热键冲突后注册第二热键
     void OpenSettings();   // 托盘右键「设置...」：模态设置对话框
     void OpenHelp();       // 托盘「帮助手册」
     void OpenAbout();      // 托盘「关于」
@@ -37,6 +39,7 @@ private:
     HWND hwnd_ = nullptr;
     TrayIcon tray_;
     HotkeyService hotkeys_;
+    HotkeyService recordHotkeys_;      // v1.0.3：两个独立 HotkeyService 实例
     settings::Settings settings_;
     bool settingsDialogOpen_ = false;
 };

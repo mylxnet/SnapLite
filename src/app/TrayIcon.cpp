@@ -125,6 +125,8 @@ void TrayIcon::ShowMenu()
         return;
 
     AppendMenuW(menu, MF_STRING, kCmdCapture, L"立即截图");
+    AppendMenuW(menu, MF_STRING, kCmdRecord, L"录制区域");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kCmdSettings, L"设置...");
     AppendMenuW(menu, MF_STRING, kCmdHelp, L"帮助手册");
     AppendMenuW(menu, MF_STRING, kCmdAbout, L"关于");
