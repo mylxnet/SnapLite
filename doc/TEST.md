@@ -150,7 +150,7 @@
 | R14 | 控制条计时文本 `HH:MM:SS` |
 | R15 | 对齐 → 码率 → 时间戳 → 计时的配置闭环 |
 
-命令：`bash scripts/build.sh` → `bash scripts/test.sh`（doctest 部分）；TRAE 独立复核：`cmake -S test_trae -B ~/build/snaplite_trae && cmake --build ~/build/snaplite_trae`。用例数与断言数在 Windows 端运行后回填本节。
+命令：`bash scripts/build.sh` → `bash scripts/fetch-tessdata.sh`（首次）→ `bash scripts/package.sh` → `bash scripts/test.sh`（doctest 与 `--selftest` 需 build 与 package 产物）；TRAE 独立复核：`cmake -S test_trae -B ~/build/snaplite_trae && cmake --build ~/build/snaplite_trae`。用例数与断言数在 Windows 端运行后回填本节。
 
 > 第 2 步的 GDI 抓帧（`FrameGrabber`）、MF 编码（`VideoEncoder`）、双线程生命周期（`RecordController`）无法在本机 macOS 编译验证，只做静态自查；其行为由下方 Windows 端人工验收清单覆盖，重点核对首帧方向、`MF_MT_DEFAULT_STRIDE`、N/KN 提示与长时间内存曲线。
 

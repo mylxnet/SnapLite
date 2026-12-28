@@ -88,9 +88,10 @@ git config user.email "你的邮箱"
 全部在 WSL 内、仓库根目录执行：
 
 ```bash
-bash scripts/build.sh      # CMake 配置 + MinGW-w64 Release 编译；中间产物在 ~/build/quickocr
-bash scripts/test.sh       # WSL 互操作运行 SnapLite_tests.exe（doctest）+ 主程序 --selftest
-bash scripts/package.sh   # 输出 dist/SnapLite_v1.0.3.exe 与 SnapLite_v1.0.3_portable.zip
+bash scripts/build.sh            # CMake 配置 + MinGW-w64 Release 编译；中间产物在 ~/build/quickocr
+bash scripts/fetch-tessdata.sh   # 首次 / 打包前，语言包到 ~/build/quickocr/tessdata
+bash scripts/package.sh          # 输出 dist/SnapLite_v1.0.3.exe 与 SnapLite_v1.0.3_portable.zip
+bash scripts/test.sh             # WSL 互操作运行 SnapLite_tests.exe（doctest）+ 主程序 --selftest
 ```
 
 TRAE 独立复核工程（只读复用 `src/`，另写用例）：
@@ -102,7 +103,7 @@ cmake -S test_trae -B ~/build/snaplite_trae && cmake --build ~/build/snaplite_tr
 要点：
 
 - 构建中间文件放 `~/build/quickocr`，不写项目目录；`dist/` 与 `*.exe` / `*.zip` 被 `.gitignore` 排除。
-- `test.sh` 依赖 `~/build/quickocr/SnapLite_tests.exe` 与 `dist/SnapLite_v1.0.3.exe`，所以顺序是 **build → package → test**（或 build → test，此时会提示先 package）。
+- `test.sh` 依赖 `~/build/quickocr/SnapLite_tests.exe` 与 `dist/SnapLite_v1.0.3.exe`，所以顺序是 **build → fetch-tessdata（首次）→ package → test**；若把 test 提前，会在跑完 doctest 后提示先执行 package 并退出。
 - `v1.0.3` 新增用例在 `test/test_record.cpp`（R1–R15）与 `test_trae/test_trae_record.cpp`（T-REC-01..06）；两个测试目标都已登记 `src/record/*.cpp` 与 MF 系统库。
 - 版本号唯一来源是 `CMakeLists.txt` 的 `project(SnapLite VERSION 1.0.3 ...)`，`version.h`、exe 版本资源、托盘 tip、产物名由它派生。三处一致核对：CMakeLists ↔ 界面 ↔ 文档 / 产物名。
 
