@@ -118,7 +118,7 @@ cmake -S test_trae -B ~/build/snaplite_trae && cmake --build ~/build/snaplite_tr
    - Windows N/KN 缺 H.264 MFT 时有中文提示且不产坏文件；
    - 1080p 30 / 60 FPS 内存无持续增长。
 2. 把 doctest 用例数 / 断言数、TRAE 复核结果、exe 体积与 SHA256、DLL 依赖、版本资源、`--selftest` 结果回填 [TEST.md](TEST.md) 第七节末的「发布前检查回填」表。
-3. 若首帧上下颠倒或出现编码错误，先看 `%AppData%\SnapLite\logs\` 当天日志中的 HRESULT，按 `doc/PROJECT.md` 的 MF 管线说明排查（该文档为本地过程文档，不随 push 分发，需要时可单独索取）。
+3. 若首帧上下颠倒或出现编码错误，先看 `%AppData%\SnapLite\logs\` 当天日志中的 HRESULT，再按 `doc/PROJECT.md` 的 MF 管线、线程与关闭顺序排查；逐文件接口与状态机也在该文档。`doc/PROJECT_STATE.md` 第六节有踩坑记录（现象—根因—修复—教训），`doc/DESIGN.md` 有方案取舍。这三份文档自 2026-12-28 起随 `feature/record-v103` 分发，clone 后直接可读，无需单独索取。
 4. 验收未通过的项按「一轮一提交」回修，再 `git pull --ff-only origin feature/record-v103` 复测，不要在公司端直接改源码后覆盖推送。
 5. **验收结论分两种**：不满意 → 不做任何远端操作，`main` 保持 v1.0.2；满意 → 通知 macOS 侧，经确认后按第六节合并与发布。
 
@@ -139,7 +139,7 @@ git push origin main --tags
 - **验收不满意时以上命令全部不执行**：远端 `main` 保持 v1.0.2，Release 不变；需要清理时再单独确认删除远端分支。
 - 打语义化 tag `v1.0.3`，建 GitHub Release；附件用 ASCII 文件名 `SnapLite_v1.0.3.exe` / `SnapLite_v1.0.3_portable.zip`，附 SHA256 与下载 / 用法说明。
 - 版本号三处一致：`CMakeLists.txt` ↔ 界面（`version.h` 派生 + `by Mr lin`）↔ README / CHANGELOG / 产物名。
-- 发布文档（README / CHANGELOG / TEST / 本文件）与代码同步；`.gitignore` 明确把 `doc/DESIGN.md`、`doc/PROJECT.md`、`doc/PROJECT_STATE.md` 列为「开发过程文档（只留本机，不上传）」，公司端看不到这三份属预期行为。
+- 发布文档（README / CHANGELOG / TEST / 本文件）与代码同步；`doc/DESIGN.md`、`doc/PROJECT.md`、`doc/PROJECT_STATE.md` 自 2026-12-28 起随功能分支分发，供公司端排错查阅；`doc/tasks/` 临时任务清单仍只留本机，不上传。
 
 ---
 

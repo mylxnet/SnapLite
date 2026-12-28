@@ -172,7 +172,7 @@ SnapLite/
 ├── test_trae/                  # TRAE 独立测试工程
 ├── scripts/                    # build.sh / test.sh / package.sh / fetch-tessdata.sh
 ├── prototype/                  # 交互 demo 与图标设计稿
-├── doc/                        # 测试文档（TEST.md）、Windows 端构建部署（DEPLOY.md）、界面截图与 banner（images/）
+├── doc/                        # 测试（TEST.md）、Windows 端构建验收（DEPLOY.md）、方案（DESIGN.md）、技术细节（PROJECT.md）、状态交接（PROJECT_STATE.md）、截图与 banner（images/）
 └── dist/                       # 打包产物（不入库）
 ```
 
