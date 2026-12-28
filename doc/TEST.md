@@ -117,3 +117,47 @@
 - **根因**：vcpkg 二进制缓存的 ABI 哈希包含清单 `version`，改它会让已缓存依赖全部失配；zlib 构建目录反复重生成触发 Ninja 的脏清单保护。
 - **修复**：把 `vcpkg.json` 的 `version` 回退为 `1.0.0`（它只是依赖清单版本，不是程序版本），重建成功；在 `CMakeLists.txt` 注释中写明该版本固定不随程序版本升级。
 - **教训**：程序递增版本时只改 `CMakeLists.txt` 的 `project(... VERSION)` 及界面 / 文档 / 脚本产物名，不改 `vcpkg.json` 的 `version`，避免全量重编依赖。
+
+## 七、v1.0.3 区域录制（进行中，待 Windows 端运行验证）
+
+> 本机 macOS 按路径 C 只产源码、脚本与文档，不构建、不运行、不测试；以下用例与验收项均需在用户的 Windows 环境执行。
+
+### 第 1 步已新增纯逻辑用例（`test/test_record.cpp`）
+
+| 用例 | 覆盖内容 |
+|---|---|
+| R1 | `DefaultVideoSaveName` 与 `DefaultSaveName` 同格式、仅扩展名不同 |
+| R2 | `.mp4` 文件名的非法字符、保留名、空白名与「只有扩展名」拦截 |
+| R3 | 默认视频目录可注入、自动创建、去末尾分隔符 |
+| R4 | 读取 v1.0.2 旧 `settings.json` 时三个录制字段保持默认值 |
+| R5 | 录制字段保存后原子落盘并可重新读取，`.tmp` 不残留 |
+| R6 | 录制热键与截图热键冲突、帧率非四档、码率越界各自单字段回退 |
+| R7 | `IsValidRecordFps` 与 `ValidateSettings` 的录制热键/帧率错误分支 |
+
+### 第 2 步已新增纯逻辑用例（`test/test_record.cpp` R8–R15、`test_trae/test_trae_record.cpp` T-REC-01..06）
+
+| 用例 | 覆盖内容 |
+|---|---|
+| R8 / T-REC-01 | `AlignEvenDim` / `AlignEvenRect`：奇数向下取偶、1→2 下限、负坐标、`INT32_MAX` 不溢出、只改宽高不改原点 |
+| R9 / T-REC-02 | `ToVirtualScreenLocal`：虚拟屏左上为负时的绝对→局部换算及可逆性 |
+| R10 / T-REC-03 | 15/24/30/60 FPS 时间戳精确、无累积误差、暂停后按 `written_` 连续；`FrameDurationHns` |
+| R11 / T-REC-04 | 有界队列容量 3、满时丢最旧、FIFO、`dropped_` 计数、容量 0 归 1 |
+| R12 / T-REC-05 | 状态机正常/暂停恢复/停止/放弃/失败全路径与非法转移不变 |
+| R13 / T-REC-06 | `AutoBitrate` 2..12 Mbps 钳制、`FormatElapsed` 边界 |
+| R14 | 控制条计时文本 `HH:MM:SS` |
+| R15 | 对齐 → 码率 → 时间戳 → 计时的配置闭环 |
+
+命令：`bash scripts/build.sh` → `bash scripts/test.sh`（doctest 部分）；TRAE 独立复核：`cmake -S test_trae -B ~/build/snaplite_trae && cmake --build ~/build/snaplite_trae`。用例数与断言数在 Windows 端运行后回填本节。
+
+> 第 2 步的 GDI 抓帧（`FrameGrabber`）、MF 编码（`VideoEncoder`）、双线程生命周期（`RecordController`）无法在本机 macOS 编译验证，只做静态自查；其行为由下方 Windows 端人工验收清单覆盖，重点核对首帧方向、`MF_MT_DEFAULT_STRIDE`、N/KN 提示与长时间内存曲线。
+
+### Windows 端人工验收清单（功能完成后执行）
+
+1. 编译通过、单文件、无新增运行库；`SnapLite_v1.0.3.exe` 属性版本号为 `1.0.3`。
+2. `Ctrl+Shift+R` / 托盘「录制区域」→ 框选 → 另存为 → 控制条 → 停止，生成可播放 H.264/MP4。
+3. 首帧画面方向正确（不上下颠倒/镜像）；遮罩、控制条、保存对话框均不入画。
+4. 多显示器负坐标与 125% / 150% DPI 下区域、尺寸一致。
+5. 暂停/继续后视频时长不含暂停段；放弃后文件被删除；不记忆上次保存目录。
+6. Windows N/KN 缺 H.264 MFT 时有明确中文提示，不静默、不产出坏文件。
+7. 录制中再次触发截图/录制被忽略；结束后截图恢复；托盘气泡文案正确。
+8. 1080p 30 / 60 FPS 下内存无持续增长，丢帧计数可在日志查看。

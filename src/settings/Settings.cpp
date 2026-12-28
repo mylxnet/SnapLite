@@ -21,6 +21,9 @@ constexpr const char* kApiUrl = "ApiUrl";
 constexpr const char* kApiHeaderName = "ApiHeaderName";
 constexpr const char* kApiHeaderValue = "ApiHeaderValue";
 constexpr const char* kRunAtStartup = "RunAtStartup";
+constexpr const char* kRecordHotkey = "RecordHotkey";
+constexpr const char* kRecordFps = "RecordFps";
+constexpr const char* kRecordBitrateMbps = "RecordBitrateMbps";
 constexpr const char* kAnnotateColor = "AnnotateColor";
 constexpr const char* kAnnotateThickness = "AnnotateThickness";
 constexpr const char* kAnnotateFontSize = "AnnotateFontSize";
@@ -155,6 +158,9 @@ Settings Load()
     GetString(data, kApiHeaderName, parsed.apiHeaderName);
     GetString(data, kApiHeaderValue, parsed.apiHeaderValue);
     GetBool(data, kRunAtStartup, parsed.runAtStartup);
+    GetString(data, kRecordHotkey, parsed.recordHotkey);
+    GetInt(data, kRecordFps, parsed.recordFps, 1, 120);
+    GetInt(data, kRecordBitrateMbps, parsed.recordBitrateMbps, 0, 50);
 
     const auto color = data.find(kAnnotateColor);
     if (color != data.end())
@@ -180,6 +186,25 @@ Settings Load()
     {
         WarnField(kHotkey, "内容无效");
         parsed.hotkey = result.hotkey;
+    }
+    // 录制字段回退：热键必须能解析且不能与截图热键相同（两个 HotkeyService 会注册失败）
+    const app::ParseResult recordHotkey = app::ParseHotkey(parsed.recordHotkey);
+    if (!recordHotkey.ok || !recordHotkey.def.Valid() || parsed.recordHotkey == parsed.hotkey)
+    {
+        WarnField(kRecordHotkey, "内容无效或与截图快捷键重复");
+        parsed.recordHotkey = result.recordHotkey;
+    }
+    // 帧率只接受 15 / 24 / 30 / 60；码率 0=自动或 1..50
+    if (parsed.recordFps != 15 && parsed.recordFps != 24 &&
+        parsed.recordFps != 30 && parsed.recordFps != 60)
+    {
+        WarnField(kRecordFps, "内容无效");
+        parsed.recordFps = result.recordFps;
+    }
+    if (parsed.recordBitrateMbps < 0 || parsed.recordBitrateMbps > 50)
+    {
+        WarnField(kRecordBitrateMbps, "数值越界");
+        parsed.recordBitrateMbps = result.recordBitrateMbps;
     }
     if (parsed.engine != L"Tesseract" && parsed.engine != L"HttpApi")
     {
@@ -211,6 +236,9 @@ bool Save(const Settings& settings)
     data[kApiHeaderName] = strings::ToUtf8(settings.apiHeaderName);
     data[kApiHeaderValue] = strings::ToUtf8(settings.apiHeaderValue);
     data[kRunAtStartup] = settings.runAtStartup;
+    data[kRecordHotkey] = strings::ToUtf8(settings.recordHotkey);
+    data[kRecordFps] = settings.recordFps;
+    data[kRecordBitrateMbps] = settings.recordBitrateMbps;
     data[kAnnotateColor] = settings.annotateColor;
     data[kAnnotateThickness] = settings.annotateThickness;
     data[kAnnotateFontSize] = settings.annotateFontSize;

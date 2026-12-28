@@ -5,6 +5,8 @@
 #include <cwchar>
 
 #include "util/Logger.h"
+#include "util/Strings.h"
+#include "version.h"
 
 namespace snaplite::app {
 namespace {
@@ -69,7 +71,9 @@ bool TrayIcon::Add()
     nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     nid.uCallbackMessage = CallbackMessage();
     nid.hIcon = icon_;
-    CopyTip(nid.szTip, CountOf(nid.szTip), L"SnapLite v1.0.2");
+    // 版本号由 CMake 生成的 version.h 提供，避免硬编码漏改（约定：项目文件 / 界面 / 文档三处同号）
+    CopyTip(nid.szTip, CountOf(nid.szTip),
+            L"SnapLite v" + strings::ToWide(SNAPLITE_VERSION));
 
     const BOOL ok = Shell_NotifyIconW(NIM_ADD, &nid);
     added_ = ok != FALSE;

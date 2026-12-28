@@ -26,6 +26,7 @@ constexpr IID kIidShellItem = {0x43826d1e, 0xe718, 0x42ee, {0xbc, 0x55, 0xa1, 0x
 constexpr GUID kClientGuid = {0x6f1c4a72, 0x3d5e, 0x4b08, {0x9a, 0x27, 0x51, 0xe0, 0xc3, 0x74, 0x88, 0x19}};
 
 std::wstring g_pictures_dir_for_test;
+std::wstring g_videos_dir_for_test;
 
 // 空白字符：ASCII 空白、不间断空格、全角空格（不用 iswspace：MinGW 的 C 区域设置下结果不可靠）
 bool IsSpace(wchar_t c)
@@ -51,6 +52,38 @@ class SaveDialogImpl : public ISaveDialog
 public:
     bool Show(HWND owner, const std::wstring& defaultName, std::wstring& path, ImageFormat& fmt) override
     {
+        std::wstring chosen;
+        UINT typeIndex = 0;
+        if (!ShowCommon(owner, defaultName, true, chosen, &typeIndex))
+            return false;
+        // 文件内容必须与扩展名一致：扩展名可识别时以扩展名为准，否则按所选类型
+        fmt = typeIndex == 2 ? ImageFormat::Jpeg : ImageFormat::Png;
+        ImageFormat byExtension;
+        if (FormatFromPath(chosen, byExtension))
+            fmt = byExtension;
+        path = chosen;
+        return true;
+    }
+
+    // 录制用 MP4 另存为：默认文件名带 .mp4，默认目录为系统「视频」，同样不记忆上次目录
+    bool ShowVideo(HWND owner, const std::wstring& defaultName, std::wstring& path) override
+    {
+        std::wstring chosen;
+        if (!ShowCommon(owner, defaultName, false, chosen, nullptr))
+            return false;
+        path = chosen;
+        return true;
+    }
+
+    bool LastFailed() const override { return failed_; }
+
+private:
+    // image=true：PNG / JPG、默认扩展名 png、默认目录 图片\截图；
+    // image=false：MP4、默认扩展名 mp4、默认目录 系统「视频」。
+    // 两种模式共用同一套 COM 样板，保证「不记忆上次目录」的策略一致。
+    bool ShowCommon(HWND owner, const std::wstring& defaultName, bool image,
+                    std::wstring& path, UINT* chosenType)
+    {
         IFileSaveDialog* dialog = nullptr;
         HRESULT hr = CoCreateInstance(kClsidFileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, kIidFileSaveDialog,
                                       reinterpret_cast<void**>(&dialog));
@@ -72,24 +105,26 @@ public:
         else { h2 = dialog->ClearClientData(); if (FAILED(h2)) log::WarnW(L"ClearClientData 失败（可忽略） " + Hex(h2)); }
         hr = S_OK;
 
-        // 文件类型：PNG / JPG（显示为「JPG」，规格同时接受 .jpg 和 .jpeg）
-        static const COMDLG_FILTERSPEC types[] = {
+        // 图片模式：PNG / JPG（显示为「JPG」，规格同时接受 .jpg 和 .jpeg）
+        static const COMDLG_FILTERSPEC imageTypes[] = {
             {L"PNG 图片", L"*.png"},
             {L"JPG 图片", L"*.jpg;*.jpeg"},
         };
-        hr = dialog->SetFileTypes(2, types);
+        static const COMDLG_FILTERSPEC videoTypes[] = {
+            {L"MP4 视频（H.264）", L"*.mp4"},
+        };
+        hr = dialog->SetFileTypes(image ? 2u : 1u, image ? imageTypes : videoTypes);
         if (FAILED(hr)) log::ErrorW(L"SetFileTypes 失败 " + Hex(hr));
 
-        // 默认保存为 PNG（默认文件名的扩展名也是 .png）
         if (SUCCEEDED(hr))
         {
             hr = dialog->SetFileTypeIndex(1);
             if (FAILED(hr)) log::ErrorW(L"SetFileTypeIndex 失败 " + Hex(hr));
         }
-        // 显式设置默认扩展名（不带点）：Show 前调用后，用户切换文件类型时对话框会自动更新为对应类型的第一个扩展名（JPG 为 jpg）
+        // 显式设置默认扩展名（不带点）：Show 前调用后，用户切换文件类型时对话框自动更新
         if (SUCCEEDED(hr))
         {
-            hr = dialog->SetDefaultExtension(L"png");
+            hr = dialog->SetDefaultExtension(image ? L"png" : L"mp4");
             if (FAILED(hr)) log::ErrorW(L"SetDefaultExtension 失败 " + Hex(hr));
         }
         if (SUCCEEDED(hr))
@@ -98,10 +133,11 @@ public:
             if (FAILED(hr)) log::ErrorW(L"SetFileName 失败 " + Hex(hr));
         }
 
-        // 默认目录：系统图片\截图；目录准备或 SetFolder 失败只记警告，仍按系统默认位置打开
+        // 默认目录：图片模式用 图片\截图，视频模式用系统「视频」；
+        // 目录准备或 SetFolder 失败只记警告，仍按系统默认位置打开
         if (SUCCEEDED(hr))
         {
-            const std::wstring folder = DefaultSaveFolder();
+            const std::wstring folder = image ? DefaultSaveFolder() : DefaultVideoSaveFolder();
             if (!folder.empty())
             {
                 IShellItem* item = nullptr;
@@ -143,15 +179,15 @@ public:
         }
         if (SUCCEEDED(hr))
         {
-            UINT chosen = 0;
-            hr = dialog->GetFileTypeIndex(&chosen);
-            if (SUCCEEDED(hr))
+            // 视频模式只有一种类型，无需查询；图片模式用所选类型决定默认编码格式
+            if (chosenType)
             {
-                // 文件内容必须与扩展名一致：扩展名可识别时以扩展名为准，否则按所选类型
-                fmt = chosen == 2 ? ImageFormat::Jpeg : ImageFormat::Png;
-                ImageFormat byExtension;
-                if (FormatFromPath(path, byExtension))
-                    fmt = byExtension;
+                UINT chosen = 0;
+                hr = dialog->GetFileTypeIndex(&chosen);
+                if (SUCCEEDED(hr)) { *chosenType = chosen; ok = true; }
+            }
+            else
+            {
                 ok = true;
             }
         }
@@ -165,9 +201,6 @@ public:
         return ok;
     }
 
-    bool LastFailed() const override { return failed_; }
-
-private:
     bool failed_ = false;
     static std::wstring Hex(HRESULT hr)
     {
@@ -187,9 +220,22 @@ std::wstring DefaultSaveName(const SYSTEMTIME& t)
     return buf;
 }
 
+std::wstring DefaultVideoSaveName(const SYSTEMTIME& t)
+{
+    wchar_t buf[64]{};
+    std::swprintf(buf, 64, L"SnapLite_%04d%02d%02d_%02d%02d%02d.mp4",
+                  t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    return buf;
+}
+
 void SetPicturesDirForTest(const std::wstring& root)
 {
     g_pictures_dir_for_test = root;
+}
+
+void SetVideosDirForTest(const std::wstring& root)
+{
+    g_videos_dir_for_test = root;
 }
 
 std::wstring DefaultSaveFolder()
@@ -230,6 +276,40 @@ std::wstring DefaultSaveFolder()
         return pictures;
     }
     log::WarnW(L"默认保存目录不可用：" + shots);
+    return {};
+}
+
+std::wstring DefaultVideoSaveFolder()
+{
+    std::wstring videos = g_videos_dir_for_test;
+    if (videos.empty())
+    {
+        wchar_t buf[MAX_PATH]{};
+        const HRESULT hr = SHGetFolderPathW(nullptr, CSIDL_MYVIDEO | CSIDL_FLAG_CREATE, nullptr,
+                                            SHGFP_TYPE_CURRENT, buf);
+        if (FAILED(hr) || buf[0] == L'\0')
+        {
+            log::WarnW(L"获取系统视频目录失败，保存对话框使用系统默认位置");
+            return {};
+        }
+        videos = buf;
+    }
+
+    // 去掉末尾分隔符（盘符根目录如 F:\ 保留）
+    while (videos.size() > 3 && (videos.back() == L'\\' || videos.back() == L'/'))
+        videos.pop_back();
+    if (videos.empty())
+        return {};
+
+    // 目录不存在时创建（CSIDL_FLAG_CREATE 已保证系统目录存在，注入的测试目录仍需处理）；
+    // EnsureDir 会把同名文件占位也视为已存在，因此再确认确实是目录
+    if (paths::EnsureDir(videos))
+    {
+        const DWORD attr = GetFileAttributesW(videos.c_str());
+        if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY))
+            return videos;
+    }
+    log::WarnW(L"默认视频目录不可用，保存对话框使用系统默认位置：" + videos);
     return {};
 }
 

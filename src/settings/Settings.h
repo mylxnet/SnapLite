@@ -16,6 +16,11 @@ struct Settings
     std::wstring apiHeaderValue;
     bool runAtStartup = false;
 
+    // 区域录制（v1.0.3 新增）：缺键时保持默认值，兼容 v1.0.2 的 settings.json
+    std::wstring recordHotkey = L"Control|Shift|R";
+    int  recordFps             = 30;              // 15 / 24 / 30 / 60
+    int  recordBitrateMbps     = 0;                // 0 = 自动估算，手动范围 1..50
+
     uint32_t annotateColor     = 0xE53935;         // RGB
     int      annotateThickness = 1;                // 0 细 / 1 中 / 2 粗
     int      annotateFontSize  = 1;                // 0 小 / 1 中 / 2 大

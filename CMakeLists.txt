@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 
 # 唯一版本号来源；vcpkg.json 的 version 只用于依赖清单，改动会使全部 vcpkg 依赖 ABI 失效并触发全量重编，故固定不随程序版本升级
-project(SnapLite VERSION 1.0.2 LANGUAGES C CXX RC)
+project(SnapLite VERSION 1.0.3 LANGUAGES C CXX RC)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -86,8 +86,12 @@ set(SNAPLITE_CORE_SOURCES
     src/ocr/HttpApiEngine.cpp
     src/qr/QrDecoder.cpp
     src/ocr/RecognizeJob.cpp
+    # v1.0.3 区域录制第 2 步：抓帧与状态机（纯逻辑在 record/RecordMath.h，无 Windows 头）
+    src/record/FrameGrabber.cpp
+    src/record/RecordController.cpp
 )
 # 阶段 2a：截图会话（遮罩窗口依赖 D2D / DWrite）
+# 注：src/record/RecordControlBar.cpp 在第 3 步接入窗口时才登记，避免 CMake 引用不存在的文件
 set(SNAPLITE_CAPTURE_SOURCES
     src/ui/D2D.cpp
     src/ui/ToolbarView.cpp
@@ -109,6 +113,7 @@ add_executable(SnapLite WIN32
     src/dialogs/AboutDialog.cpp
     src/selftest.cpp
     src/res/SnapLite.rc
+    src/record/VideoEncoder.cpp
     ${SNAPLITE_CORE_SOURCES}
     ${SNAPLITE_CAPTURE_SOURCES}
 )
@@ -141,6 +146,10 @@ target_link_libraries(SnapLite PRIVATE
     uuid
     dbghelp
     psapi
+    # v1.0.3 区域录制：Media Foundation 系统库（无需 vcpkg 依赖）
+    mfplat
+    mfreadwrite
+    mfuuid
 )
 
 # 单元测试：同样静态链接，通过 WSL 互操作运行
@@ -157,7 +166,9 @@ add_executable(SnapLite_tests
     test/test_stage4a.cpp
     test/test_stage4b.cpp
     test/test_stage5.cpp
+    test/test_record.cpp
     src/app/AutoStart.cpp
+    src/record/VideoEncoder.cpp
     ${SNAPLITE_CORE_SOURCES}
     ${SNAPLITE_CAPTURE_SOURCES}
 )
@@ -181,6 +192,9 @@ target_link_libraries(SnapLite_tests PRIVATE
     shell32
     ole32
     advapi32
+    mfplat
+    mfreadwrite
+    mfuuid
 )
 
 # 资源脚本引用的图标 / manifest 变化时重新编译 .rc（windres 不会自动跟踪 .rc 里引用的文件）
