@@ -74,7 +74,7 @@
 ## 三、待办
 
 1. **待用户确认的清理项**：误生成截图 `F:\UserFiles\picture\截图\SnapLite_20270102_001359.png` 是否删除；工作区未入库项 `assets/`、`prototype/record-entry-demo.html`、`src/record/RecordSettingsDialog.cpp/.h`、`按项目设计应用图标.miora` 如何处理；AppData 验收日志 `SnapLite_20270102.log` 与崩溃转储 `SnapLite_crash_20270102_002204.dmp` 是否清理。
-2. **本次 PROJECT_STATE 更新**：已同步第八节收工总结与发布状态，等待用户确认是否提交 / 推送。
+2. **本次 PROJECT_STATE 更新**：收工总结与发布状态已提交并推送至 `feature/record-v103` 与 `main`（主提交 `1d226e4`）。
 3. **可选补项**：录制初始化 `Open` 永久阻塞时超时后仍 `join`（异步启动改造）；tessdata 镜像 SHA-256 固定校验；非本机 `http://` 强制 HTTPS 或风险提示；有条件时补测 125% / 150% 高 DPI、多屏、无麦克风 / 拒绝权限与第 8 项网络边界。
 4. 每步完成后核对 `git status`、版本号多处一致，提交信息中文，提交前逐一确认。
 
@@ -176,19 +176,18 @@ bash scripts/test.sh          # doctest + --selftest
 - 工作区未入库项如何处理：`assets/`、`prototype/record-entry-demo.html`、`src/record/RecordSettingsDialog.cpp/.h`、`按项目设计应用图标.miora`。
 - AppData 验收日志 `SnapLite_20270102.log` 与崩溃转储 `SnapLite_crash_20270102_002204.dmp` 是否清理。
 - 尚未实机覆盖的验收项：高 DPI / 多屏、无麦克风 / 拒绝录音权限、第 8 项可选网络边界。
-- 本次 `doc/PROJECT_STATE.md` 更新是否提交 / 推送。
+- 本次 `doc/PROJECT_STATE.md` 收工总结更新已提交并推送至 `feature/record-v103` 与 `main`（主提交 `1d226e4`）。
 
 ### 4. 下一步要做的事项
 
-1. **本次文档改动提交 / 推送**：确认后提交本次 `PROJECT_STATE.md` 更新（当前位于 `feature/record-v103`；提交后按需同步 `main` 或保留分支，推送前再确认）。
-2. **清理验收遗留**：决定是否删除误生成截图、AppData 日志与崩溃转储。
-3. **工作区未入库项处置**：决定 `assets/`、`prototype/record-entry-demo.html`、`src/record/RecordSettingsDialog.cpp/.h`、`按项目设计应用图标.miora` 删除 / 忽略 / 入库。
-4. **补充环境类验收**：高 DPI / 多屏、无麦克风 / 拒绝权限、第 8 项可选网络边界（前提：具备对应环境）。
-5. **后续迭代**：继续改动则递增小版本、同步文档、复测打包，并按流程更新 Release。
+1. **清理验收遗留**：决定是否删除误生成截图、AppData 日志与崩溃转储。
+2. **工作区未入库项处置**：决定 `assets/`、`prototype/record-entry-demo.html`、`src/record/RecordSettingsDialog.cpp/.h`、`按项目设计应用图标.miora` 删除 / 忽略 / 入库。
+3. **补充环境类验收**：高 DPI / 多屏、无麦克风 / 拒绝权限、第 8 项可选网络边界（前提：具备对应环境）。
+4. **后续迭代**：继续改动则递增小版本、同步文档、复测打包，并按流程更新 Release。
 
 ### 5. 环境与文件状态
 
-- **Git**：当前分支 `feature/record-v103`；`main`、`origin/main`、`feature/record-v103`、`origin/feature/record-v103` 均在 `6806d86`；tag `v1.0.8` 已推送。工作区已跟踪文件无未提交改动，仅保留 5 个未跟踪项（见第 3 节）；本次 `doc/PROJECT_STATE.md` 已修改、尚未提交。
+- **Git**：当前分支 `feature/record-v103`；`main`、`feature/record-v103` 与远端同步到包含本次状态文档更新的提交（主提交 `1d226e4`）；tag `v1.0.8` 仍指向发布提交 `6806d86`。工作区仅保留 5 个未跟踪项（见第 3 节），已跟踪文件无未提交改动。
 - **产物**：`dist/SnapLite_v1.0.8.exe` 与 `dist/SnapLite_v1.0.8_portable.zip` 存在且已上传 Release；本地与远端 SHA256 一致。
 - **临时清理**：Windows 临时目录 `sn_accept` 及发布用临时脚本已删除；WSL `/tmp/sn_frames`、`/tmp/trae_cfg.log`、`/tmp/trae_build.log` 已删除；临时安装的 pip `minidump` 已卸载；验收录制文件已清理；`%APPDATA%\SnapLite\settings.json` 已恢复原内容。
 - **运行与保留**：WSL 发行版 `lxsyzd` 可用；托盘此前启动的 `SnapLite_v1.0.8.exe`（PID 13232）可能仍在运行；开发阶段构建中间目录 `~/build/quickocr`、`/root/build/snaplite_trae` 按约定保留未清理。
