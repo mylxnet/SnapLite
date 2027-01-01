@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 
 # 独立测试工程：不修改主工程的 CMakeLists.txt，单独配置和编译
-project(SnapLite_trae_tests VERSION 1.0.2 LANGUAGES C CXX RC)
+project(SnapLite_trae_tests VERSION 1.0.8 LANGUAGES C CXX RC)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -46,6 +46,7 @@ file(GLOB QR_SOURCES      CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/qr/*.cpp")
 file(GLOB SETTINGS_SOURCES CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/settings/*.cpp")
 file(GLOB DIALOGS_SOURCES CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/dialogs/*.cpp")
 # v1.0.3 区域录制：CaptureSession.cpp 已引用 record 层，独立复核工程需一并编译
+# v1.0.7：RecordOptions.cpp / PointerHighlight.cpp 由下方 GLOB 自动纳入，无需单独列出
 file(GLOB RECORD_SOURCES CONFIGURE_DEPENDS "${MAIN_SOURCE_DIR}/src/record/*.cpp")
 
 # 工具链文件：直接 include mingw-w64.cmake 的内容（由 preset 引用时生效）

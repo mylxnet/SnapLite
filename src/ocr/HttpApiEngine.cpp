@@ -4,6 +4,7 @@
 #include <winhttp.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -245,12 +246,17 @@ OcrResult HttpApiEngine::Recognize(const capture::Image& img, std::stop_token st
         return finish(OcrResult{false, {}, L"请求失败：" + Win32ErrorText(GetLastError())});
     }
 
+    // 响应体上限 16 MB、总时长上限 120 秒，防止异常/恶意服务端无限流式返回耗尽内存
+    constexpr size_t kMaxResponseBytes = 16 * 1024 * 1024;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(120);
     std::string body;
     std::vector<char> buffer(64 * 1024);
     for (;;)
     {
         if (st.stop_requested())
             return finish(OcrResult{false, {}, L"已取消"});
+        if (std::chrono::steady_clock::now() > deadline)
+            return finish(OcrResult{false, {}, L"请求超时（总时长超过 120 秒）"});
 
         DWORD read = 0;
         if (!WinHttpReadData(request, buffer.data(), static_cast<DWORD>(buffer.size()), &read))
@@ -262,6 +268,8 @@ OcrResult HttpApiEngine::Recognize(const capture::Image& img, std::stop_token st
         }
         if (read == 0)
             break;
+        if (body.size() + static_cast<size_t>(read) > kMaxResponseBytes)
+            return finish(OcrResult{false, {}, L"接口响应过大（超过 16 MB 上限）"});
         body.append(buffer.data(), read);
     }
 

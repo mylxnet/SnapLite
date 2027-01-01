@@ -31,3 +31,8 @@ selftest_result.txt
 ## 2026-12-28 起为方便公司端排错，DESIGN / PROJECT / PROJECT_STATE 随 feature/record-v103 分发
 ## 仅 doc/tasks/ 下的临时任务清单只留本机
 doc/tasks/
+
+## 工具临时目录与草稿（不入库）
+.workbuddy/
+tmp/
+.miora

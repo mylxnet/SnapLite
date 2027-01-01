@@ -13,9 +13,17 @@
 
 #if __has_include("record/RecordMath.h")
 #  include "record/RecordMath.h"
+#  include "record/RecordOverlayLayout.h"
 #  define HAS_RECORD_MATH 1
 #else
 #  define HAS_RECORD_MATH 0
+#endif
+
+#if __has_include("record/RecordOptions.h")
+#  include "record/RecordOptions.h"
+#  define HAS_RECORD_OPTIONS 1
+#else
+#  define HAS_RECORD_OPTIONS 0
 #endif
 
 #if HAS_RECORD_MATH
@@ -137,4 +145,109 @@ TEST_CASE("T-REC-06 码率与计时文本边界" * doctest::test_suite("Record")
     CHECK(FormatElapsed(359999) == L"99:59:59");
 }
 
+TEST_CASE("T-REC-07 左上角录制控制条定位" * doctest::test_suite("Record"))
+{
+    using snaplite::record::PlaceBarTopLeft;
+    const snaplite::capture::Rect work{0, 0, 1920, 1080};
+    const auto a = PlaceBarTopLeft({500, 300, 400, 300}, {330, 34}, work, 6);
+    CHECK(a.x == 500);
+    CHECK(a.y == 260);
+    const auto b = PlaceBarTopLeft({500, 20, 400, 300}, {330, 34}, work, 6);
+    CHECK(b.y == 26);
+    const auto c = PlaceBarTopLeft({1800, 300, 100, 100}, {330, 34}, work, 6);
+    CHECK(c.x == 1920 - 330);
+}
+
 #endif // HAS_RECORD_MATH
+
+#if HAS_RECORD_OPTIONS
+
+TEST_CASE("T-REC-08 画质档位与声音来源映射" * doctest::test_suite("Record"))
+{
+    using namespace snaplite::record;
+    const QualityInfo minInfo = QualityInfoFor(QualityPreset::MinFile);
+    CHECK(minInfo.fps == 24);
+    CHECK(minInfo.bitrateCapMbps == 2);
+    CHECK(minInfo.aacKbps == 96);
+    const QualityInfo bal = QualityInfoFor(QualityPreset::Balanced);
+    CHECK(bal.fps == 30);
+    CHECK(bal.bitrateCapMbps == 4);
+    CHECK(bal.aacKbps == 128);
+    const QualityInfo hd = QualityInfoFor(QualityPreset::Hd);
+    CHECK(hd.fps == 30);
+    CHECK(hd.bitrateCapMbps == 8);
+    CHECK(hd.aacKbps == 160);
+    for (int i = 0; i < 3; ++i)
+        CHECK(QualityIndexFor(QualityPresetFromIndex(i)) == i);
+
+    CHECK(AudioModeInfoFor(AudioMode::Off).label == std::wstring(L"关闭"));
+    CHECK(AudioModeInfoFor(AudioMode::System).label == std::wstring(L"系统声音"));
+    CHECK(AudioModeInfoFor(AudioMode::Mic).label == std::wstring(L"麦克风"));
+    CHECK(AudioModeInfoFor(AudioMode::Both).label == std::wstring(L"系统声音 + 麦克风"));
+    CHECK(AudioSourceFromComboIndex(0) == AudioMode::System);
+    CHECK(AudioSourceFromComboIndex(2) == AudioMode::Both);
+    CHECK(AudioSourceComboIndex(AudioMode::Mic) == 1);
+}
+
+TEST_CASE("T-REC-09 保存目录与文件名强校验" * doctest::test_suite("Record"))
+{
+    using namespace snaplite::record;
+    CHECK(ValidateRecordDir(L"C:\\Videos").empty());
+    CHECK(ValidateRecordDir(L"D:/录屏/").empty());
+    CHECK(ValidateRecordDir(L"\\\\nas\\share").empty());
+    CHECK_FALSE(ValidateRecordDir(L"").empty());
+    CHECK_FALSE(ValidateRecordDir(L"Videos").empty());
+    CHECK_FALSE(ValidateRecordDir(L"C:Videos").empty());
+    CHECK_FALSE(ValidateRecordDir(L"C:\\a*b").empty());
+    CHECK_FALSE(ValidateRecordDir(L"C:\\a\\\\b").empty());
+
+    CHECK(ValidateRecordFileName(L"SnapLite_20261231_193631.mp4").empty());
+    CHECK(ValidateRecordFileName(L"录屏.MP4").empty());
+    CHECK_FALSE(ValidateRecordFileName(L"").empty());
+    CHECK_FALSE(ValidateRecordFileName(L"录屏").empty());
+    CHECK_FALSE(ValidateRecordFileName(L"录屏.avi").empty());
+    CHECK_FALSE(ValidateRecordFileName(L"a/b.mp4").empty());
+    CHECK_FALSE(ValidateRecordFileName(L".mp4").empty());
+    CHECK_FALSE(ValidateRecordFileName(L"CON.mp4").empty());
+    CHECK_FALSE(ValidateRecordFileName(L"a?b.mp4").empty());
+
+    CHECK(JoinRecordPath(L"C:\\Videos\\", L"a.mp4") == L"C:\\Videos\\a.mp4");
+    CHECK(JoinRecordPath(L"C:\\", L"a.mp4") == L"C:\\a.mp4");
+    CHECK(JoinRecordPath(L"D:/x/", L"b.mp4") == L"D:/x/b.mp4");
+}
+
+TEST_CASE("T-REC-10 AAC 音频时间轴与混音饱和" * doctest::test_suite("Record"))
+{
+    using namespace snaplite::record;
+    CHECK(AudioTimestampHns(0) == 0);
+    CHECK(AudioTimestampHns(480) == 100'000);
+    CHECK(AudioTimestampHns(48000) == 10'000'000);
+    CHECK(AudioTimestampHns(64000) == 13'333'333);   // 向下取整
+    CHECK(AudioTimestampHns(UINT64_MAX) == INT64_MAX);
+    CHECK(MixPcmSample(0.0f, 0.0f) == 0);
+    CHECK(MixPcmSample(0.5f, 0.5f) == 32767);
+    CHECK(MixPcmSample(-1.0f, -1.0f) == -32768);
+    CHECK(MixPcmSample(0.25f, 0.0f) == 8191);        // 0.25 * 32767 = 8191.75 → 截断
+}
+
+TEST_CASE("T-REC-11 录制设置对话框默认值：路径不记忆、声音关闭、最小文件" * doctest::test_suite("Record"))
+{
+    using namespace snaplite::record;
+    const RecordOptions defaults{};
+    CHECK(defaults.quality == QualityPreset::MinFile);
+    CHECK(defaults.audio == AudioMode::Off);
+    CHECK(defaults.dir.empty());
+    CHECK(defaults.fileName.empty());
+
+    RecordOptions filled;
+    filled.dir = L"C:\\Users\\Administrator\\Videos\\";
+    filled.fileName = L"SnapLite_20261231_193631.mp4";
+    filled.quality = QualityPreset::Hd;
+    filled.audio = AudioMode::Both;
+    CHECK(JoinRecordPath(filled.dir, filled.fileName) ==
+          L"C:\\Users\\Administrator\\Videos\\SnapLite_20261231_193631.mp4");
+    CHECK(QualityInfoFor(filled.quality).aacKbps == 160);
+    CHECK(AudioModeInfoFor(filled.audio).label == std::wstring(L"系统声音 + 麦克风"));
+}
+
+#endif // HAS_RECORD_OPTIONS

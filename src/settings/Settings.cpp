@@ -187,9 +187,13 @@ Settings Load()
         WarnField(kHotkey, "内容无效");
         parsed.hotkey = result.hotkey;
     }
-    // 录制字段回退：热键必须能解析且不能与截图热键相同（两个 HotkeyService 会注册失败）
+    // 录制字段回退：热键必须能解析且不能与截图热键语义相同（两个 HotkeyService 会注册失败）
+    const app::ParseResult effectiveHotkey = app::ParseHotkey(parsed.hotkey);
     const app::ParseResult recordHotkey = app::ParseHotkey(parsed.recordHotkey);
-    if (!recordHotkey.ok || !recordHotkey.def.Valid() || parsed.recordHotkey == parsed.hotkey)
+    const bool sameHotkey = recordHotkey.ok && effectiveHotkey.ok &&
+                            recordHotkey.def.mods == effectiveHotkey.def.mods &&
+                            recordHotkey.def.vk == effectiveHotkey.def.vk;
+    if (!recordHotkey.ok || !recordHotkey.def.Valid() || sameHotkey)
     {
         WarnField(kRecordHotkey, "内容无效或与截图快捷键重复");
         parsed.recordHotkey = result.recordHotkey;

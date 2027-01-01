@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "record/RecordMath.h"
+#include "record/RecordOptions.h"
 #include "util/Logger.h"
 
 namespace snaplite::record {
@@ -82,6 +83,12 @@ bool SetTypeU32(IMFMediaType* type, REFGUID key, uint32_t value, EncoderError& e
     return true;
 }
 
+// MinGW 低版本 Windows 头未导出这两个 AAC 属性 GUID，手写数值避免依赖头文件条件编译
+constexpr GUID kMfMtAacPayloadType = {
+    0xbfbabe79, 0x7434, 0x4d1c, {0x94, 0xf0, 0x72, 0xa3, 0xb9, 0xe1, 0x71, 0x88}};
+constexpr GUID kMfMtAacProfileLevel = {
+    0x7632f0e6, 0x9538, 0x4d61, {0xac, 0xda, 0xea, 0x29, 0xc8, 0xc1, 0x44, 0x56}};
+
 uint64_t PackPair(uint32_t hi, uint32_t lo)
 {
     return (static_cast<uint64_t>(hi) << 32) | lo;
@@ -93,9 +100,12 @@ struct VideoEncoder::Impl
 {
     IMFSinkWriter* writer = nullptr;
     DWORD streamIndex = 0;
+    DWORD audioStreamIndex = 0;
+    bool hasAudio = false;
     EncoderConfig cfg{};
     bool com = false, mf = false, finalized = false, aborted = false;
     uint64_t written = 0;
+    uint64_t audioWritten = 0;
 
     ~Impl() { ReleaseAll(); }
 
@@ -126,10 +136,13 @@ bool VideoEncoder::Open(const EncoderConfig& cfg, EncoderError& err)
     Impl& s = *impl_;
     s.ReleaseAll();               // 允许复用同一对象重新 Open
     s.streamIndex = 0;
+    s.audioStreamIndex = 0;
+    s.hasAudio = false;
     s.cfg = EncoderConfig{};
     s.finalized = false;
     s.aborted = false;
     s.written = 0;
+    s.audioWritten = 0;
     s.cfg = cfg;
     if (cfg.width < 2 || cfg.height < 2 || cfg.fps <= 0 || cfg.outputPath.empty())
     {
@@ -226,8 +239,8 @@ bool VideoEncoder::Open(const EncoderConfig& cfg, EncoderError& err)
         return false;
     }
 
-    // 5. AddStream 接收的是【输出】媒体类型（H.264），不是输入类型；
-    //    输入类型随后由 SetInputMediaType 绑定，Sink Writer 自动插入 RGB32→H.264 转换。
+    // 5. AddStream 接收的是【输出】媒体类型，不是输入类型；
+    //    先把所有输出流（视频 + 可选 AAC 音频）都 AddStream，再绑定输入类型
     hr = s.writer->AddStream(outputType.Get(), &s.streamIndex);
     if (FAILED(hr))
     {
@@ -236,7 +249,71 @@ bool VideoEncoder::Open(const EncoderConfig& cfg, EncoderError& err)
         return false;
     }
 
-    // 6. 绑定输入类型并开始写入；这两步最容易暴露 N/KN 版缺 H.264 MFT
+    ComPtr<IMFMediaType> audioIn;
+    if (cfg.audioEnabled)
+    {
+        ComPtr<IMFMediaType> audioOut;
+        hr = MFCreateMediaType(audioOut.Out());
+        if (FAILED(hr) || !audioOut)
+        {
+            Fill(err, L"创建音频输出媒体类型失败", static_cast<int32_t>(hr));
+            s.ReleaseWriter();
+            return false;
+        }
+        const uint32_t aacBytesPerSec =
+            static_cast<uint32_t>(std::max(32, cfg.audioBitrateKbps)) * 1000u / 8u;
+        if (!SetTypeGuid(audioOut.Get(), MF_MT_MAJOR_TYPE, MFMediaType_Audio, err, L"设置音频输出主类型失败")
+            || !SetTypeGuid(audioOut.Get(), MF_MT_SUBTYPE, MFAudioFormat_AAC, err, L"设置 AAC 子类型失败")
+            || !SetTypeU32(audioOut.Get(), MF_MT_AUDIO_BITS_PER_SAMPLE, 16, err, L"设置 AAC 位深失败")
+            || !SetTypeU32(audioOut.Get(), MF_MT_AUDIO_SAMPLES_PER_SECOND,
+                           static_cast<uint32_t>(kAudioSampleRate), err, L"设置音频采样率失败")
+            || !SetTypeU32(audioOut.Get(), MF_MT_AUDIO_NUM_CHANNELS,
+                           static_cast<uint32_t>(kAudioChannels), err, L"设置音频声道数失败")
+            || !SetTypeU32(audioOut.Get(), MF_MT_AUDIO_AVG_BYTES_PER_SECOND, aacBytesPerSec,
+                           err, L"设置 AAC 码率失败")
+            || !SetTypeU32(audioOut.Get(), kMfMtAacPayloadType, 0, err, L"设置 AAC 负载类型失败")
+            || !SetTypeU32(audioOut.Get(), kMfMtAacProfileLevel, 0x29, err, L"设置 AAC 档次失败"))
+        {
+            s.ReleaseWriter();
+            return false;
+        }
+        hr = s.writer->AddStream(audioOut.Get(), &s.audioStreamIndex);
+        if (FAILED(hr))
+        {
+            err.hr = static_cast<int32_t>(hr);
+            err.message = L"添加 AAC 音频流失败：当前 Windows 缺少 AAC 编码器（错误码 " + Hex(err.hr) + L"）";
+            log::ErrorW(err.message);
+            s.ReleaseWriter();
+            return false;
+        }
+        s.hasAudio = true;
+
+        hr = MFCreateMediaType(audioIn.Out());
+        if (FAILED(hr) || !audioIn)
+        {
+            Fill(err, L"创建音频输入媒体类型失败", static_cast<int32_t>(hr));
+            s.ReleaseWriter();
+            return false;
+        }
+        if (!SetTypeGuid(audioIn.Get(), MF_MT_MAJOR_TYPE, MFMediaType_Audio, err, L"设置音频输入主类型失败")
+            || !SetTypeGuid(audioIn.Get(), MF_MT_SUBTYPE, MFAudioFormat_PCM, err, L"设置 PCM 子类型失败")
+            || !SetTypeU32(audioIn.Get(), MF_MT_AUDIO_BITS_PER_SAMPLE,
+                           static_cast<uint32_t>(kAudioBitsPerSample), err, L"设置 PCM 位深失败")
+            || !SetTypeU32(audioIn.Get(), MF_MT_AUDIO_SAMPLES_PER_SECOND,
+                           static_cast<uint32_t>(kAudioSampleRate), err, L"设置 PCM 采样率失败")
+            || !SetTypeU32(audioIn.Get(), MF_MT_AUDIO_NUM_CHANNELS,
+                           static_cast<uint32_t>(kAudioChannels), err, L"设置 PCM 声道数失败")
+            || !SetTypeU32(audioIn.Get(), MF_MT_AUDIO_BLOCK_ALIGNMENT,
+                           static_cast<uint32_t>(kAudioBytesPerFrame), err, L"设置 PCM 块对齐失败")
+            || !SetTypeU32(audioIn.Get(), MF_MT_AUDIO_AVG_BYTES_PER_SECOND,
+                           static_cast<uint32_t>(kAudioBytesPerSecond), err, L"设置 PCM 平均字节率失败"))
+        {
+            s.ReleaseWriter();
+            return false;
+        }
+    }
+
+    // 6. 绑定视频输入类型；最容易暴露 N/KN 版缺 H.264 MFT
     hr = s.writer->SetInputMediaType(s.streamIndex, inputType.Get(), nullptr);
     if (FAILED(hr))
     {
@@ -246,6 +323,22 @@ bool VideoEncoder::Open(const EncoderConfig& cfg, EncoderError& err)
         s.ReleaseWriter();
         return false;
     }
+
+    // 7. 绑定音频输入类型（16-bit PCM 48 kHz 立体声，Sink Writer 自动插入 AAC 编码器）
+    if (cfg.audioEnabled && audioIn)
+    {
+        hr = s.writer->SetInputMediaType(s.audioStreamIndex, audioIn.Get(), nullptr);
+        if (FAILED(hr))
+        {
+            err.hr = static_cast<int32_t>(hr);
+            err.message = L"设置 AAC 输入媒体类型失败：请确认系统已安装 AAC 编码器（错误码 " +
+                          Hex(err.hr) + L"）";
+            log::ErrorW(err.message);
+            s.ReleaseWriter();
+            return false;
+        }
+    }
+
     hr = s.writer->BeginWriting();
     if (FAILED(hr))
     {
@@ -257,7 +350,8 @@ bool VideoEncoder::Open(const EncoderConfig& cfg, EncoderError& err)
     }
 
     log::InfoW(L"编码器就绪：" + std::to_wstring(cfg.width) + L"x" + std::to_wstring(cfg.height) +
-               L" @ " + std::to_wstring(cfg.fps) + L" FPS，码率 " + std::to_wstring(bitrate / 1'000'000) + L" Mbps");
+               L" @ " + std::to_wstring(cfg.fps) + L" FPS，码率 " + std::to_wstring(bitrate / 1'000'000) +
+               L" Mbps" + (s.hasAudio ? L"，AAC " + std::to_wstring(cfg.audioBitrateKbps) + L" kbps" : L"，无声音"));
     return true;
 }
 
@@ -341,6 +435,82 @@ bool VideoEncoder::WriteFrame(const capture::Image& frame, uint64_t frameIndex, 
     return true;
 }
 
+bool VideoEncoder::WriteAudio(const int16_t* interleavedStereo, uint32_t frameCount,
+                              uint64_t startFrameIndex, EncoderError& err)
+{
+    err = EncoderError{};
+    Impl& s = *impl_;
+    if (!s.writer || !s.hasAudio)
+    {
+        err.message = L"音频编码流未打开，无法写入音频";
+        return false;
+    }
+    if (!interleavedStereo || frameCount == 0)
+        return true;
+
+    const DWORD bytes = static_cast<DWORD>(frameCount) * static_cast<DWORD>(kAudioBytesPerFrame);
+    ComPtr<IMFMediaBuffer> buffer;
+    HRESULT hr = MFCreateMemoryBuffer(bytes, buffer.Out());
+    if (FAILED(hr) || !buffer)
+    {
+        Fill(err, L"创建音频编码缓冲区失败", static_cast<int32_t>(hr));
+        return false;
+    }
+    BYTE* data = nullptr;
+    hr = buffer->Lock(&data, nullptr, nullptr);
+    if (FAILED(hr) || !data)
+    {
+        Fill(err, L"锁定音频编码缓冲区失败", static_cast<int32_t>(hr));
+        return false;
+    }
+    std::memcpy(data, interleavedStereo, bytes);
+    hr = buffer->Unlock();
+    if (FAILED(hr))
+    {
+        Fill(err, L"解锁音频编码缓冲区失败", static_cast<int32_t>(hr));
+        return false;
+    }
+    hr = buffer->SetCurrentLength(bytes);
+    if (FAILED(hr))
+    {
+        Fill(err, L"设置音频缓冲区长度失败", static_cast<int32_t>(hr));
+        return false;
+    }
+
+    ComPtr<IMFSample> sample;
+    hr = MFCreateSample(sample.Out());
+    if (FAILED(hr) || !sample)
+    {
+        Fill(err, L"创建音频采样失败", static_cast<int32_t>(hr));
+        return false;
+    }
+    hr = sample->AddBuffer(buffer.Get());
+    if (FAILED(hr))
+    {
+        Fill(err, L"挂载音频采样缓冲区失败", static_cast<int32_t>(hr));
+        return false;
+    }
+    const int64_t timestamp = AudioTimestampHns(startFrameIndex, kAudioSampleRate);
+    const int64_t end = AudioTimestampHns(startFrameIndex + frameCount, kAudioSampleRate);
+    const int64_t duration = end > timestamp ? end - timestamp : 0;
+    hr = sample->SetSampleTime(timestamp);
+    if (SUCCEEDED(hr))
+        hr = sample->SetSampleDuration(duration);
+    if (FAILED(hr))
+    {
+        Fill(err, L"设置音频采样时间戳失败", static_cast<int32_t>(hr));
+        return false;
+    }
+    hr = s.writer->WriteSample(s.audioStreamIndex, sample.Get());
+    if (FAILED(hr))
+    {
+        Fill(err, L"写入音频采样失败", static_cast<int32_t>(hr));
+        return false;
+    }
+    s.audioWritten = startFrameIndex + frameCount;
+    return true;
+}
+
 bool VideoEncoder::Finalize(EncoderError& err)
 {
     err = EncoderError{};
@@ -369,7 +539,8 @@ bool VideoEncoder::Finalize(EncoderError& err)
         s.ReleaseAll();
         return false;
     }
-    log::InfoW(L"视频封装完成，已写入 " + std::to_wstring(s.written) + L" 帧");
+    log::InfoW(L"视频封装完成，已写入 " + std::to_wstring(s.written) + L" 帧" +
+               (s.hasAudio ? L"，音频 " + std::to_wstring(s.audioWritten) + L" 个采样" : L""));
     s.ReleaseAll();       // 逆序回收 writer / MF / COM
     return true;
 }
@@ -383,5 +554,6 @@ void VideoEncoder::Abort()
 }
 
 uint64_t VideoEncoder::WrittenFrames() const { return impl_ ? impl_->written : 0; }
+uint64_t VideoEncoder::WrittenAudioFrames() const { return impl_ ? impl_->audioWritten : 0; }
 
 } // namespace snaplite::record

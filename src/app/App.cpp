@@ -8,10 +8,12 @@
 #include "capture/CaptureSession.h"
 #include "dialogs/AboutDialog.h"
 #include "dialogs/HelpDialog.h"
+#include "record/RecordOptions.h"
 #include "settings/HotkeyEdit.h"
 #include "settings/SettingsDialog.h"
 #include "ui/OverlayLayout.h"
 #include "util/Logger.h"
+#include "util/SaveDialog.h"
 
 namespace snaplite::app {
 
@@ -441,6 +443,13 @@ void App::StartCapture()
     case capture::CaptureSession::Result::Failed:
         tray_.ShowBalloon(L"SnapLite", L"截图失败");
         break;
+    case capture::CaptureSession::Result::Recorded:
+        tray_.ShowBalloon(L"SnapLite", L"已生成视频：" + outcome.savedPath);
+        break;
+    case capture::CaptureSession::Result::RecordFailed:
+        tray_.ShowBalloon(L"SnapLite", L"录制失败：" +
+                          (outcome.error.empty() ? std::wstring(L"详见日志") : outcome.error));
+        break;
     default:
         break;   // 取消：不提示
     }
@@ -454,9 +463,20 @@ void App::StartRecord()
     if (capture::CaptureSession::IsRunning())
         return;
 
+    // v1.0.7：热键 / 托盘「录制区域」直接进入框选，不再弹录制设置对话框
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    record::RecordOptions defaults;
+    defaults.dir = util::DefaultVideoSaveFolder();
+    if (defaults.dir.empty())
+        defaults.dir = L"C:\\Users\\Public\\Videos";
+    // 与 record::DefaultFileName() 格式一致（SnapLite_yyyyMMdd_HHmmss.mp4）；沿用已验证的 util 实现
+    defaults.fileName = util::DefaultVideoSaveName(now);
+    log::InfoW(L"开始录制（热键 / 托盘入口，直接进入框选）");
+
     capture::GdiScreenSource source;
     const capture::CaptureSession::Outcome outcome =
-        capture::CaptureSession::RunRecord(instance_, source, settings_);
+        capture::CaptureSession::RunRecord(instance_, source, defaults);
 
     switch (outcome.result)
     {
@@ -466,6 +486,10 @@ void App::StartRecord()
     case capture::CaptureSession::Result::RecordFailed:
         tray_.ShowBalloon(L"SnapLite", L"录制失败：" +
                           (outcome.error.empty() ? std::wstring(L"详见日志") : outcome.error));
+        break;
+    case capture::CaptureSession::Result::Cancelled:
+        if (!outcome.error.empty())
+            tray_.ShowBalloon(L"SnapLite", outcome.error);
         break;
     default:
         break;   // 取消 / 放弃：不提示

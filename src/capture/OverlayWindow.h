@@ -15,6 +15,7 @@
 #include "capture/ScreenShot.h"
 #include "capture/Selection.h"
 #include "ocr/RecognizeJob.h"
+#include "record/RecordOptions.h"
 #include "settings/Settings.h"
 #include "ui/D2D.h"
 #include "ui/ResultPanelView.h"
@@ -25,6 +26,11 @@
 #include "util/Clipboard.h"
 #include "util/SaveDialog.h"
 
+namespace snaplite::record {
+class RecordControlBar;
+class RecordSettingsPopover;
+}
+
 namespace snaplite::capture {
 
 // 遮罩窗口：覆盖虚拟屏的置顶弹出窗口，负责冻结截图 / 遮罩 / 选区 / 工具栏绘制和键鼠交互。
@@ -34,7 +40,8 @@ public:
     enum class EndReason { None, Cancelled, Confirmed, Copied, Saved, PanelDone, Record };
 
     // clipboard / saveDialog / settings 为 nullptr 时使用系统实现 / 不读写设置。
-    // v1.0.3：recordMode = true 时进入区域录制框选（精简两项工具栏、Enter/双击确认、不写标注样式）。
+    // v1.0.4：recordMode = true 时进入区域录制框选（设置已在打开前确认，松开鼠标即进入待录制；
+    // 待录制可调整选区，左上角「开始录制 / 取消」）。
     // 默认 false，既有截图会话与 115 个单测调用签名不变。
     OverlayWindow(HINSTANCE instance, Image shot, const VirtualScreen& vs,
                   std::vector<MonitorDesc> monitors,
@@ -54,6 +61,10 @@ public:
     const std::wstring& DoneNotice() const { return doneNotice_; }   // PanelDone 时托盘提示文字
     Rect Selection() const { return result_; }
     const std::wstring& SavedPath() const { return savedPath_; }
+    // v1.0.4 录制设置（目录 / 文件名 / 画质档位 / 声音来源）；Record 结束时返回给 CaptureSession
+    const record::RecordOptions& RecordConfig() const { return recordConfig_; }
+    // 热键 / 托盘入口在创建遮罩前先确认的设置；录制模式框选松手后据此进入待录制
+    void SetRecordConfig(const record::RecordOptions& config) { recordConfig_ = config; }
     // 会话期间标注样式是否被属性栏改过（用于结束后决定是否保存设置）
     bool StyleChanged() const { return styleChanged_; }
 
@@ -88,6 +99,13 @@ private:
     void SyncStyleBar();                             // 按当前工具与样式重建属性栏模型
     void DoCopy();      // 复制到剪贴板，成功即结束会话；失败在遮罩顶部提示 3 秒
     void DoSave();      // 另存为，成功即结束会话；取消或失败回到工具栏
+    // v1.0.7 录制入口已从截图工具栏移除；待录制入口只由普通热键 / 托盘框选后进入
+    // （可调整选区，左上角「开始录制 / 取消」）
+    void EnterRecordArmed(const record::RecordOptions& options);
+    void UpdateArmedBar();
+    void ToggleSettingsPopover();    // 待录制齿轮：已打开则收起，未打开则创建并定位浮层
+    // 另存为对话框弹出后，定时把它挪到不遮挡选区的位置（尽量保持选区可见）
+    void PlaceSaveDialogAwayFromSelection();
 
     // ---- 识别结果面板（4b）----
     void StartRecognition(ocr::JobKind kind);        // 关旧面板 / 取消旧任务 → token+1 → 启动新任务
@@ -122,6 +140,16 @@ private:
     double ScaleFor(Rect r) const;      // 选区所在显示器的 DPI 缩放（96 → 1.0）
     void UpdateCursor(Point p);
 
+    // ---- v1.0.4 录制选区实时预览（修正：点录制图标后选区内视频继续播放）----
+    // 录制设置 / 待录制阶段让遮罩排除出屏幕捕获，BitBlt 选区下的真实桌面并按 30 FPS 刷新；
+    // 取消录制设置后停止预览，恢复冻结截图。
+    bool LivePreviewWanted() const;
+    void SyncLivePreview();
+    void StartLivePreview();
+    void StopLivePreview();
+    bool UpdateLivePreviewBitmap();
+    void ReleaseLivePreviewResources();
+
     HINSTANCE instance_ = nullptr;
     Image shot_;                        // 冻结的截图
     Rect virtualRect_{};                // 虚拟屏在桌面上的物理像素矩形（窗口位置）
@@ -144,6 +172,12 @@ private:
     std::wstring doneNotice_;
     Rect result_{};               // 结束时的选区（确认 / 复制 / 保存时作为结果）
     std::wstring savedPath_;     // 保存成功时的完整路径
+    bool armed_ = false;         // v1.0.4 待录制：选区可调整，左上角控制条点「开始录制」才开录
+    record::RecordOptions recordConfig_;   // 已确认的录制设置（路径 / 画质 / 声音）
+    std::unique_ptr<record::RecordControlBar> armedBar_;   // 左上角「待录制 / 齿轮 / 开始录制 / 取消」控制条
+    std::unique_ptr<record::RecordSettingsPopover> settingsPopover_;   // 待录制设置浮层（可选，未打开为空）
+    int dialogPlaceAttempts_ = 0;   // 另存为对话框挪位重试计数（每次另存为前清零）
+    int dialogPlaceMoves_ = 0;      // 已挪位次数，最多 2 次防止与系统居中/用户拖动打架
 
     // ---- 工具栏状态 ----
     std::vector<ui::ToolItem> tools_;
@@ -165,6 +199,20 @@ private:
     settings::Settings* settings_ = nullptr;          // 可为空（测试）：不读不写设置
     bool styleChanged_ = false;
     bool recordMode_ = false;                        // v1.0.3 录制框选模式
+    bool livePreviewRequested_ = false;              // 是否需要实时预览（仅录制模式入口构造时置 true）
+    bool livePreviewActive_ = false;
+    bool liveWdaWarned_ = false;
+    bool liveCaptureWarned_ = false;
+    HDC liveScreenDc_ = nullptr;
+    HDC liveMemDc_ = nullptr;
+    HBITMAP liveDib_ = nullptr;
+    HGDIOBJ liveOldBitmap_ = nullptr;
+    void* liveBits_ = nullptr;
+    int liveDibW_ = 0;
+    int liveDibH_ = 0;
+    ID2D1Bitmap* liveBitmap_ = nullptr;              // 选区实时位图（尺寸随选区变化重建）
+    int liveBitmapW_ = 0;
+    int liveBitmapH_ = 0;
     annotate::Tool activeTool_ = annotate::Tool::None;
     bool drawing_ = false;
     annotate::Annotation drafting_;

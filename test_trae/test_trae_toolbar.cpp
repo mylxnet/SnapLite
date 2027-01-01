@@ -28,7 +28,7 @@ TEST_CASE("T-TB-01 DefaultToolbar 共 15 项、3 个分隔线" * doctest::test_s
 TEST_CASE("T-TB-02 DefaultToolbar 顺序 — 与 demo showBars 一致" * doctest::test_suite("Toolbar::DefaultToolbar"))
 {
     auto items = DefaultToolbar();
-    // 顺序：Rect, Ellipse, Arrow, Pen, Text, Mosaic, Sep1, Undo, Sep2, Ocr, Qr, Sep3, Save, Cancel, Copy
+    // v1.0.7 顺序：Rect, Ellipse, Arrow, Pen, Text, Mosaic, Sep1, Undo, Sep2, Ocr, Qr, Sep3, Save, Cancel, Copy
     std::vector<ToolId> expected = {
         ToolId::Rect, ToolId::Ellipse, ToolId::Arrow, ToolId::Pen, ToolId::Text, ToolId::Mosaic,
         ToolId::Sep1,
@@ -170,7 +170,7 @@ TEST_CASE("T-TB-11 ToolbarSize — 默认 96 DPI 15 项" * doctest::test_suite("
     ToolbarMetrics m = ScaleMetrics(96);
     Size sz = ToolbarSize(items, m);
 
-    // 15 项中 3 个分隔线、12 个按钮
+    // v1.0.7：15 项中 3 个分隔线、12 个按钮
     // 宽 = 2*padding + Σ(每个项的宽) + gap*(n-1)
     //   = 2*4 + 12*32 + 3*9 + 2*(15-1)
     //   = 8 + 384 + 27 + 28 = 447

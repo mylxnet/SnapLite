@@ -12,4 +12,9 @@ capture::Point SizeLabelPos(capture::Rect sel, capture::Size label, capture::Rec
 
 std::wstring SizeLabelText(capture::Rect sel);      // L"W × H"（× 为 U+00D7，两侧各一个空格）
 
+// v1.0.3：给另存为对话框找位置，尽量不遮挡选区。
+// 依次尝试选区右侧 / 左侧 / 下方 / 上方（间距 gap）且完全落工作区内、与选区零重叠的位置；
+// 都放不下时退回工作区四角，取与选区重叠面积最小的一角。
+capture::Point DialogAvoidSelection(capture::Rect sel, capture::Size dialog, capture::Rect work, int gap = 8);
+
 } // namespace snaplite::ui

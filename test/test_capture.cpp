@@ -254,6 +254,23 @@ TEST_CASE("OverlayLayout：尺寸标签文字 W × H")
     CHECK(snaplite::ui::SizeLabelText(Rect{0, 0, 100, 50}) == L"100 \u00D7 50");
 }
 
+TEST_CASE("OverlayLayout：保存对话框避开选区")
+{
+    using snaplite::ui::DialogAvoidSelection;
+    // 选区右侧空间够：贴右侧，垂直与选区对齐
+    CHECK(SameRect(DialogAvoidSelection(Rect{100, 100, 300, 160}, Size{500, 300}, Rect{0, 0, 1920, 1040}),
+                   {408, 100, 0, 0}));
+    // 右侧放不下、左侧够
+    CHECK(SameRect(DialogAvoidSelection(Rect{500, 100, 250, 150}, Size{300, 200}, Rect{0, 0, 800, 600}),
+                   {192, 100, 0, 0}));
+    // 左右都放不下、下方够
+    CHECK(SameRect(DialogAvoidSelection(Rect{500, 100, 1400, 200}, Size{500, 300}, Rect{0, 0, 1920, 1040}),
+                   {500, 308, 0, 0}));
+    // 四边都放不下：取重叠最小的右下角（重叠仅 8×95）
+    CHECK(SameRect(DialogAvoidSelection(Rect{600, 300, 420, 260}, Size{908, 575}, Rect{0, 0, 1920, 1040}),
+                   {1012, 465, 0, 0}));
+}
+
 // ============ Monitor ============
 
 #include "capture/Monitor.h"

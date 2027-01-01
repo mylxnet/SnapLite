@@ -30,6 +30,9 @@ constexpr const wchar_t* kWindowClass = L"SnapLiteSettingsDialog";
 
 // 控件 ID；保存 / 取消沿用 IDOK / IDCANCEL，让 IsDialogMessage 处理 Enter / ESC
 constexpr int kIdHotkey = 1001;
+// 任务说明要求录制快捷键控件 ID 为 1002，但 1002 已被既有识别方式下拉框（kIdEngine）占用；
+// 同一对话框内控件 ID 必须唯一，故顺延取下一个未用 ID
+constexpr int kIdRecordHotkey = 1009;
 constexpr int kIdEngine = 1002;
 constexpr int kIdLanguage = 1003;       // 自定义语言输入框（仅「自定义…」时显示）
 constexpr int kIdApiUrl = 1004;
@@ -166,18 +169,24 @@ struct DialogState
     HWND labelAutoStart = nullptr;
 
     HWND hotkeyError = nullptr;
+    HWND recordHotkeyError = nullptr;
     HWND languageError = nullptr;
     HWND apiError = nullptr;
+
+    HWND labelRecordHotkey = nullptr;
+    HWND recordHotkey = nullptr;
 
     std::vector<HWND> controls;
 
     std::unique_ptr<IHotkeyProbe> defaultProbe;
     IHotkeyProbe* probe = nullptr;
     std::unique_ptr<HotkeyEdit> hotkeyEdit;
+    std::unique_ptr<HotkeyEdit> recordHotkeyEdit;
 
     // 快捷键录入框焦点变化时通知 App 暂停 / 恢复全局热键（§8.3）
     std::function<void(bool paused)> onHotkeyPause;
     bool hotkeyPaused = false;
+    bool recordHotkeyPaused = false;
 
     UINT dpi = 96;
     HFONT font = nullptr;
@@ -222,6 +231,17 @@ void SetHotkeyPause(DialogState* st, bool paused)
     if (st->hotkeyPaused == paused)
         return;
     st->hotkeyPaused = paused;
+    if (st->onHotkeyPause)
+        st->onHotkeyPause(paused);
+}
+
+// 录制快捷键录入框的暂停 / 恢复：结构与 SetHotkeyPause 对称，状态独立保存；
+// App 传入的统一回调内部已同时暂停 / 恢复截图与录制两个 HotkeyService
+void SetRecordHotkeyPause(DialogState* st, bool paused)
+{
+    if (st->recordHotkeyPaused == paused)
+        return;
+    st->recordHotkeyPaused = paused;
     if (st->onHotkeyPause)
         st->onHotkeyPause(paused);
 }
@@ -276,6 +296,8 @@ void SyncDraft(DialogState* st)
 {
     if (st->hotkeyEdit)
         st->draft.hotkey = st->hotkeyEdit->Value().Serialize();
+    if (st->recordHotkeyEdit)
+        st->draft.recordHotkey = st->recordHotkeyEdit->Value().Serialize();
 
     const LRESULT selection = SendMessageW(st->engine, CB_GETCURSEL, 0, 0);
     st->draft.engine = selection == 1 ? L"HttpApi" : L"Tesseract";
@@ -313,6 +335,7 @@ bool IsDirty(const DialogState* st)
     const Settings& a = st->draft;
     const Settings& b = st->current;
     return !SameHotkey(a.hotkey, b.hotkey) ||
+           !SameHotkey(a.recordHotkey, b.recordHotkey) ||
            a.engine != b.engine ||
            a.language != b.language ||
            a.apiUrl != b.apiUrl ||
@@ -369,6 +392,7 @@ void Layout(DialogState* st)
     };
 
     placeRow(st->labelHotkey, st->hotkey, editHeight, false, st->hotkeyError);
+    placeRow(st->labelRecordHotkey, st->recordHotkey, editHeight, false, st->recordHotkeyError);
     placeRow(st->labelEngine, st->engine, editHeight, true, nullptr);
     placeRow(st->labelLanguage, st->languageCombo, editHeight, true, nullptr);
 
@@ -447,7 +471,7 @@ void Layout(DialogState* st)
 // 读取控件 → 按识别方式显示 / 隐藏行 → 校验 → 显示红字 → 启用 / 置灰保存，最后重新布局。
 void UpdateValidation(DialogState* st)
 {
-    if (!st->ready || !st->hotkeyEdit)
+    if (!st->ready || !st->hotkeyEdit || !st->recordHotkeyEdit)
         return;
 
     SyncDraft(st);
@@ -470,6 +494,8 @@ void UpdateValidation(DialogState* st)
     ShowWindow(st->headerValue, http ? SW_SHOW : SW_HIDE);
 
     std::wstring hotkeyError = st->hotkeyEdit->Error();
+    std::wstring recordHotkeyError = st->recordHotkeyEdit->Error();
+    bool recordHotkeyBlocking = false;
     std::wstring languageError;
     std::wstring apiError;
 
@@ -481,6 +507,12 @@ void UpdateValidation(DialogState* st)
             if (hotkeyError.empty())
                 hotkeyError = error.message;
             break;
+        case Field::RecordHotkey:
+            // 包括「与截图快捷键相同」冲突：显示红字并阻止保存
+            recordHotkeyBlocking = true;
+            if (recordHotkeyError.empty())
+                recordHotkeyError = error.message;
+            break;
         case Field::Language:
             languageError = error.message;
             break;
@@ -491,11 +523,13 @@ void UpdateValidation(DialogState* st)
     }
 
     SetErrorText(st->hotkeyError, hotkeyError);
+    SetErrorText(st->recordHotkeyError, recordHotkeyError);
     SetErrorText(st->languageError, languageError);
     SetErrorText(st->apiError, apiError);
 
-    // 快捷键录入失败只显示红字（3 秒后消失），不阻止保存：框里始终是有效值（§8.5）
-    st->canSave = languageError.empty() && apiError.empty();
+    // 快捷键录入失败只显示红字（3 秒后消失），不阻止保存：框里始终是有效值（§8.5）；
+    // 录制快捷键来自 ValidateSettings 的错误（含与截图快捷键冲突）则阻止保存
+    st->canSave = languageError.empty() && apiError.empty() && !recordHotkeyBlocking;
     EnableWindow(st->save, st->canSave ? TRUE : FALSE);
 
     Layout(st);
@@ -504,7 +538,8 @@ void UpdateValidation(DialogState* st)
 void SaveIfPossible(DialogState* st)
 {
     // 正在等待组合键时不要把 Enter 当作保存
-    if (st->hotkeyEdit && st->hotkeyEdit->IsRecording())
+    if ((st->hotkeyEdit && st->hotkeyEdit->IsRecording()) ||
+        (st->recordHotkeyEdit && st->recordHotkeyEdit->IsRecording()))
         return;
 
     SyncDraft(st);
@@ -531,6 +566,12 @@ void CreateControls(DialogState* st)
     st->hotkey = CreateControl(st, L"EDIT", L"", WS_TABSTOP | ES_READONLY | ES_AUTOHSCROLL,
                                WS_EX_CLIENTEDGE, kIdHotkey);
     st->hotkeyError = CreateControl(st, L"STATIC", L"", SS_LEFT, 0, 0);
+
+    st->labelRecordHotkey = CreateControl(st, L"STATIC", L"录制快捷键", SS_LEFT, 0, 0);
+    st->recordHotkey = CreateControl(st, L"EDIT", L"",
+                                     WS_TABSTOP | ES_READONLY | ES_AUTOHSCROLL,
+                                     WS_EX_CLIENTEDGE, kIdRecordHotkey);
+    st->recordHotkeyError = CreateControl(st, L"STATIC", L"", SS_LEFT, 0, 0);
 
     st->labelEngine = CreateControl(st, L"STATIC", L"识别方式", SS_LEFT, 0, 0);
     st->engine = CreateControl(st, L"COMBOBOX", L"",
@@ -616,6 +657,16 @@ void CreateControls(DialogState* st)
     st->hotkeyEdit->SetOnChanged([st]() { UpdateValidation(st); });
     // 录入框获得 / 失去焦点时成对通知 App 暂停 / 恢复全局热键（§8.3）
     st->hotkeyEdit->SetOnFocusChanged([st](bool focused) { SetHotkeyPause(st, focused); });
+
+    // 录制快捷键：初值无效时退回默认组合键，保证录入框内始终是有效值
+    app::ParseResult recordParsed = app::ParseHotkey(st->current.recordHotkey);
+    if (!recordParsed.ok)
+        recordParsed = app::ParseHotkey(L"Control|Shift|R");
+    st->recordHotkeyEdit = std::make_unique<HotkeyEdit>(st->recordHotkey, st->probe,
+                                                        recordParsed.def);
+    st->recordHotkeyEdit->SetOnChanged([st]() { UpdateValidation(st); });
+    st->recordHotkeyEdit->SetOnFocusChanged(
+        [st](bool focused) { SetRecordHotkeyPause(st, focused); });
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
@@ -639,10 +690,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
 
         CreateControls(st);
-        if (!st->hotkey || !st->engine || !st->languageCombo || !st->language ||
+        if (!st->hotkey || !st->recordHotkey || !st->engine || !st->languageCombo || !st->language ||
             !st->apiUrl || !st->headerName || !st->headerValue || !st->autoStart ||
             !st->save || !st->cancel || !st->version || !st->divider ||
-            !st->hotkeyError || !st->languageError || !st->apiError)
+            !st->hotkeyError || !st->recordHotkeyError || !st->languageError || !st->apiError)
         {
             log::ErrorW(L"设置控件创建不完整，中止窗口创建");
             return -1;
@@ -688,6 +739,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         if ((id == kIdHotkey && code == EN_CHANGE) ||
+            (id == kIdRecordHotkey && code == EN_CHANGE) ||
             (id == kIdLanguage && code == EN_CHANGE) ||
             (id == kIdApiUrl && code == EN_CHANGE))
         {
@@ -705,7 +757,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         HWND control = reinterpret_cast<HWND>(lp);
         SetBkMode(dc, TRANSPARENT);
 
-        if (control == st->hotkeyError || control == st->languageError || control == st->apiError)
+        if (control == st->hotkeyError || control == st->recordHotkeyError ||
+            control == st->languageError || control == st->apiError)
             SetTextColor(dc, kErrorColor);
         else if (control == st->version)
             SetTextColor(dc, kSignatureColor);
@@ -743,8 +796,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         {
             // 关闭（保存 / 取消 / ×）时若仍处于暂停状态，必须先恢复全局热键
             SetHotkeyPause(st, false);
+            SetRecordHotkeyPause(st, false);
             // 先解除 EDIT 子类化，再释放字体，避免消息循环退出后访问已销毁窗口
             st->hotkeyEdit.reset();
+            st->recordHotkeyEdit.reset();
             if (st->font)
             {
                 DeleteObject(st->font);

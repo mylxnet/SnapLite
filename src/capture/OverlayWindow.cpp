@@ -1,4 +1,6 @@
 #include "capture/OverlayWindow.h"
+#include "record/RecordControlBar.h"
+#include "record/RecordSettingsPopover.h"
 
 #include <windowsx.h>
 
@@ -30,8 +32,9 @@ const D2D1_COLOR_F kPanelBg{20.0f / 255.0f, 22.0f / 255.0f, 28.0f / 255.0f, 0.8f
 
 // 未开始框选时的顶部提示（文案与 demo 一致，中间为全角空格）
 constexpr const wchar_t* kHintText = L"拖拽框选截图区域\u3000ESC 取消";
-// v1.0.3 录制框选的顶部提示（PROJECT.md §3.2）
-constexpr const wchar_t* kRecordHintText = L"拖动划定录制区域，Enter / 双击开始录制，ESC 取消";
+// v1.0.4 录制框选的顶部提示
+constexpr const wchar_t* kRecordHintText = L"拖动选择录制区域；松开后调整选区，再点击左上角「开始录制」，ESC 取消";
+constexpr const wchar_t* kArmedHintText = L"可调整选区，点击左上角「开始录制」开始";
 // 复制失败时的顶部提示（显示 3 秒）
 constexpr const wchar_t* kCopyFailText = L"剪贴板被占用，复制失败，可以改用保存";
 constexpr const wchar_t* kSaveFailText = L"无法打开保存对话框，请查看日志";
@@ -43,6 +46,30 @@ constexpr int kTextEditId = 101;        // 子 EDIT 控件 ID（WM_COMMAND 区�
 
 constexpr UINT_PTR kTooltipTimer = 1;   // 悬停 400 ms 后显示提示
 constexpr UINT_PTR kCopyHintTimer = 2;   // 复制失败提示显示 3 秒
+constexpr UINT_PTR kSaveDialogTimer = 3; // 另存为对话框避开选区的轮询（80 ms）
+constexpr UINT_PTR kLivePreviewTimer = 4; // 录制选区实时预览刷新（约 30 FPS）
+constexpr DWORD kWdaExcludeFromCapture = 0x00000011; // Win10 2004+ WDA_EXCLUDEFROMCAPTURE
+
+// 动态调用 SetWindowDisplayAffinity：Win10 2004+ 生效，旧系统返回失败由调用方降级并告警
+BOOL ApplyDisplayAffinity(HWND hwnd, DWORD affinity)
+{
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wcast-function-type"
+#endif
+    using Fn = BOOL(WINAPI*)(HWND, DWORD);
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    auto fn = user32 ? reinterpret_cast<Fn>(GetProcAddress(user32, "SetWindowDisplayAffinity")) : nullptr;
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
+    if (!fn)
+    {
+        SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
+        return FALSE;
+    }
+    return fn(hwnd, affinity);
+}
 
 // 识别任务回投消息（RecognizeJob::Start 的参数）
 constexpr UINT kMsgJobDone = WM_APP + 101;
@@ -190,7 +217,8 @@ OverlayWindow::OverlayWindow(HINSTANCE instance, Image shot, const VirtualScreen
       saveDialog_(saveDialog),
       tools_(recordMode ? ui::RecordToolbar() : ui::DefaultToolbar()),
       settings_(settings),
-      recordMode_(recordMode)
+      recordMode_(recordMode),
+      livePreviewRequested_(recordMode)
 {
     // 会话开始时从当前设置读取样式；没有设置对象时用 StyleState 默认值
     if (settings_)
@@ -316,15 +344,20 @@ void OverlayWindow::Shutdown()
     ++jobToken_;
     panel_.reset();
 
-    // 会话结束：编辑框未提交的内容随会话丢弃
+    // 会话结束：编辑框未提交的内容随会话丢弃；设置浮层与控制条先销毁
+    settingsPopover_.reset();
+    armedBar_.reset();
     DestroyEditControl();
     mosaic_.reset();
 
-    // 先停掉定时器、释放鼠标捕获，再销毁窗口（窗口销毁后 hwnd_ 不可再用）
+    // 先停掉定时器、释放实时预览资源与鼠标捕获，再销毁窗口（窗口销毁后 hwnd_ 不可再用）
+    StopLivePreview();
     if (hwnd_)
     {
         KillTimer(hwnd_, kTooltipTimer);
         KillTimer(hwnd_, kCopyHintTimer);
+        KillTimer(hwnd_, kSaveDialogTimer);
+        KillTimer(hwnd_, kLivePreviewTimer);
         if (GetCapture() == hwnd_)
             ReleaseCapture();
     }
@@ -391,6 +424,27 @@ void OverlayWindow::OnMouseDown(Point p, bool doubleClick)
     if (panel_ && panel_->Visible())
         CloseResultPanel(true);
 
+    // 待录制：只允许调整现有选区（内部移动 / 手柄缩放），点选区外不重置选区、不触发绘制 / 双击
+    if (armed_)
+    {
+        const Rect sel = selection_.Current();
+        if (selection_.Mode() != SelMode::Adjust || sel.Empty())
+            return;
+        // 设置浮层打开时，点击遮罩上的任何位置（选区内部或外部）都先收起浮层，不误触发拖动 / 缩放
+        if (settingsPopover_)
+        {
+            settingsPopover_->Destroy();
+            settingsPopover_.reset();
+            return;
+        }
+        if (!sel.Contains(p) && selection_.HitTest(p, SelectionModel::kHitRadius) == Handle::None)
+            return;
+        SetCapture(hwnd_);
+        selection_.OnMouseDown(p);
+        RequestPaint();
+        return;
+    }
+
     // 鼠标在属性栏上：只处理属性栏点击，不影响选区和绘制
     int styleIndex = -1;
     if (PointOnStyleBar(p, &styleIndex))
@@ -411,13 +465,13 @@ void OverlayWindow::OnMouseDown(Point p, bool doubleClick)
     {
         const Rect sel = selection_.Current();
 
-        // 双击选区内 → 复制（录制模式为确认录制）；选中标注工具时按普通按下处理
+        // 双击选区内 → 复制；选中标注工具时按普通按下处理。
+        // 录制模式的框选在松开鼠标后立即进入待录制，不再通过双击开始。
         if (doubleClick && sel.Contains(p) && activeTool_ == annotate::Tool::None)
         {
             if (recordMode_)
-                Finish(EndReason::Record);
-            else
-                DoCopy();
+                return;
+            DoCopy();
             return;
         }
 
@@ -489,6 +543,14 @@ void OverlayWindow::OnMouseUp(Point p)
     selection_.OnMouseUp(p);
     if (GetCapture() == hwnd_)
         ReleaseCapture();
+    // 录制模式：松开鼠标形成选区后直接进入待录制（设置已在打开会话前确认）
+    if (recordMode_ && !armed_ && selection_.Mode() == SelMode::Adjust &&
+        !selection_.Current().Empty())
+    {
+        EnterRecordArmed(recordConfig_);
+        return;
+    }
+    UpdateArmedBar();
     RequestPaint();
 }
 
@@ -526,6 +588,7 @@ void OverlayWindow::OnMouseMove(Point p)
     SetHover(-1);
 
     selection_.OnMouseMove(p);
+    UpdateArmedBar();
     UpdateCursor(p);
     RequestPaint();
 }
@@ -589,8 +652,8 @@ void OverlayWindow::UpdateCursor(Point p)
 
 bool OverlayWindow::ToolbarShown() const
 {
-    // 拖动（Move / Resize）过程中隐藏，松开后重新定位
-    return selection_.Mode() == SelMode::Adjust && !selection_.Current().Empty();
+    // 拖动（Move / Resize）过程中隐藏，松开后重新定位；待录制阶段由左上角控制条接管
+    return !armed_ && selection_.Mode() == SelMode::Adjust && !selection_.Current().Empty();
 }
 
 ui::ToolbarMetrics OverlayWindow::ToolbarMetricsFor(Rect sel) const
@@ -716,11 +779,6 @@ void OverlayWindow::TriggerTool(int index)
         break;
     case ui::ToolId::Copy:
         DoCopy();
-        break;
-    case ui::ToolId::Record:
-        // 录制模式确认选区：记下局部坐标选区并结束遮罩会话，由 CaptureSession 换算后开录
-        if (selection_.Mode() == SelMode::Adjust)
-            Finish(EndReason::Record);
         break;
     case ui::ToolId::Undo:
         annotations_.Undo();
@@ -1233,10 +1291,12 @@ void OverlayWindow::DoSave()
     std::wstring path;
     util::ImageFormat format = util::ImageFormat::Png;
     util::ISaveDialog& dialog = saveDialog_ ? *saveDialog_ : util::SystemSaveDialog();
-    // 对话框期间取消遮罩置顶，避免对话框被挡在后面；关闭后恢复
-    SetWindowPos(hwnd_, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    // 遮罩保持置顶、选区保持可见；对话框以遮罩为 owner，系统保证 owned 窗口显示在遮罩之上
+    dialogPlaceAttempts_ = 0;
+    dialogPlaceMoves_ = 0;
+    SetTimer(hwnd_, kSaveDialogTimer, 80, nullptr);
     const bool chosen = dialog.Show(hwnd_, util::DefaultSaveName(now), path, format);
-    SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    KillTimer(hwnd_, kSaveDialogTimer);
     SetForegroundWindow(hwnd_);
     if (!chosen)
     {
@@ -1270,6 +1330,100 @@ void OverlayWindow::DoSave()
     // 保存失败：弹出错误提示，回到工具栏
     log::ErrorW(L"保存截图失败：" + error);
     MessageBoxW(hwnd_, (L"保存失败：" + error).c_str(), L"SnapLite", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+}
+
+void OverlayWindow::EnterRecordArmed(const record::RecordOptions& options)
+{
+    recordConfig_ = options;
+    livePreviewRequested_ = true;
+    armed_ = true;
+    selection_.SetLocked(false);     // 待录制允许移动 / 手柄缩放选区
+    activeTool_ = annotate::Tool::None;
+    drawing_ = false;
+    drafting_ = annotate::Annotation{};
+    mosaic_.reset();
+    DestroyEditControl();
+    if (panel_ && panel_->Visible())
+        CloseResultPanel(true);
+    hoverTool_ = -1;
+    tooltipVisible_ = false;
+    toolbarPressed_ = false;
+    styleBarPressed_ = false;
+    SyncStyleBar();
+
+    const Rect sel = selection_.Current();
+    unsigned dpi = 96;
+    if (const MonitorDesc* monitor = MonitorForRect(monitors_, sel))
+        dpi = monitor->dpi;
+    settingsPopover_.reset();
+    armedBar_ = std::make_unique<record::RecordControlBar>();
+    // 开始录制回调（原先为内联 lambda 直接 Finish）：先做最终校验，不通过则展开浮层并定位到出错字段
+    if (!armedBar_->CreateReady(instance_, hwnd_, sel, dpi,
+                                [this] {
+                                    if (!record::ValidateRecordTarget(recordConfig_.dir,
+                                                                      recordConfig_.fileName).empty())
+                                    {
+                                        if (!settingsPopover_ || !settingsPopover_->IsWindow())
+                                            ToggleSettingsPopover();
+                                        if (settingsPopover_)
+                                            settingsPopover_->FocusFirstError();
+                                        return;
+                                    }
+                                    if (settingsPopover_)
+                                    {
+                                        settingsPopover_->Destroy();
+                                        settingsPopover_.reset();
+                                    }
+                                    Finish(EndReason::Record);
+                                },
+                                [this] { Finish(EndReason::Cancelled); },
+                                [this] { ToggleSettingsPopover(); }))
+    {
+        log::ErrorW(L"创建待录制控制条失败，取消本次录制");
+        armedBar_.reset();
+        armed_ = false;
+        Finish(EndReason::Cancelled);
+        return;
+    }
+    ShowTopHint(kArmedHintText);
+    RequestPaint(true);
+}
+
+void OverlayWindow::UpdateArmedBar()
+{
+    if (!armed_ || !armedBar_)
+        return;
+    const Rect sel = selection_.Current();
+    if (sel.Empty())
+        return;
+    unsigned dpi = 96;
+    if (const MonitorDesc* monitor = MonitorForRect(monitors_, sel))
+        dpi = monitor->dpi;
+    armedBar_->MoveTo(sel, dpi);
+    if (settingsPopover_ && settingsPopover_->IsWindow())
+        settingsPopover_->MoveNear(armedBar_->ScreenRect(), dpi);
+}
+
+void OverlayWindow::ToggleSettingsPopover()
+{
+    if (settingsPopover_ && settingsPopover_->IsWindow())
+    {
+        settingsPopover_->Destroy();
+        settingsPopover_.reset();
+        return;
+    }
+    if (!armed_ || !armedBar_)
+        return;
+    const Rect sel = selection_.Current();
+    unsigned dpi = 96;
+    if (const MonitorDesc* monitor = MonitorForRect(monitors_, sel))
+        dpi = monitor->dpi;
+    settingsPopover_ = std::make_unique<record::RecordSettingsPopover>();
+    if (!settingsPopover_->Create(instance_, hwnd_, armedBar_->ScreenRect(), dpi, recordConfig_))
+    {
+        log::ErrorW(L"创建录制设置浮层失败");
+        settingsPopover_.reset();
+    }
 }
 
 void OverlayWindow::StartRecognition(ocr::JobKind kind)
@@ -1474,12 +1628,366 @@ void OverlayWindow::OnTimer(UINT_PTR id)
         copyHintVisible_ = false;
         RequestPaint();
     }
+    else if (id == kSaveDialogTimer)
+    {
+        PlaceSaveDialogAwayFromSelection();
+    }
+    else if (id == kLivePreviewTimer)
+    {
+        if (!LivePreviewWanted())
+        {
+            SyncLivePreview();
+            return;
+        }
+        if (UpdateLivePreviewBitmap())
+            RequestPaint(true);
+    }
+}
+
+// ============ 录制选区实时预览（v1.0.5 引入，v1.0.6 修正源矩形） ============
+
+bool OverlayWindow::LivePreviewWanted() const
+{
+    if (!livePreviewRequested_ || !hwnd_)
+        return false;
+    if (selection_.Mode() == SelMode::Idle)
+        return false;
+    const Rect sel = selection_.Current();
+    return !sel.Empty() && sel.w >= 2 && sel.h >= 2;
+}
+
+void OverlayWindow::SyncLivePreview()
+{
+    const bool want = LivePreviewWanted();
+    if (want && !livePreviewActive_)
+        StartLivePreview();
+    else if (!want && livePreviewActive_)
+        StopLivePreview();
+}
+
+void OverlayWindow::StartLivePreview()
+{
+    if (livePreviewActive_ || !hwnd_)
+        return;
+    livePreviewActive_ = true;
+    // 把遮罩排除出屏幕捕获，BitBlt 选区内得到的才是底层实时桌面（而不是遮罩上的冻结截图）
+    if (!ApplyDisplayAffinity(hwnd_, kWdaExcludeFromCapture) && !liveWdaWarned_)
+    {
+        liveWdaWarned_ = true;
+        log::WarnW(L"遮罩实时预览捕获排除不可用（需要 Windows 10 2004+），选区可能停在冻结画面，错误码 " +
+                   std::to_wstring(GetLastError()));
+    }
+    if (hwnd_)
+        SetTimer(hwnd_, kLivePreviewTimer, 33, nullptr);
+    UpdateLivePreviewBitmap();
+    log::InfoW(L"录制选区实时预览已开启：选区内改为抓取实时桌面（30 FPS）");
+}
+
+void OverlayWindow::StopLivePreview()
+{
+    if (!livePreviewActive_)
+        return;
+    livePreviewActive_ = false;
+    if (hwnd_)
+    {
+        KillTimer(hwnd_, kLivePreviewTimer);
+        // 恢复默认捕获属性（遮罩本身仅是 UI，取消设置后不再需要排除）
+        ApplyDisplayAffinity(hwnd_, 0);
+    }
+    ReleaseLivePreviewResources();
+    log::InfoW(L"录制选区实时预览已停止，恢复冻结截图");
+}
+
+void OverlayWindow::ReleaseLivePreviewResources()
+{
+    if (liveBitmap_)
+    {
+        liveBitmap_->Release();
+        liveBitmap_ = nullptr;
+    }
+    liveBitmapW_ = liveBitmapH_ = 0;
+    if (liveMemDc_)
+    {
+        if (liveOldBitmap_)
+            SelectObject(liveMemDc_, liveOldBitmap_);
+        if (liveDib_)
+            DeleteObject(liveDib_);
+        DeleteDC(liveMemDc_);
+        liveMemDc_ = nullptr;
+    }
+    if (liveScreenDc_)
+    {
+        ReleaseDC(nullptr, liveScreenDc_);
+        liveScreenDc_ = nullptr;
+    }
+    liveDib_ = nullptr;
+    liveOldBitmap_ = nullptr;
+    liveBits_ = nullptr;
+    liveDibW_ = liveDibH_ = 0;
+}
+
+bool OverlayWindow::UpdateLivePreviewBitmap()
+{
+    if (!hwnd_ || !d2d_.Target())
+        return false;
+    const Rect sel = selection_.Current();
+    if (sel.Empty() || sel.w < 2 || sel.h < 2)
+        return false;
+    const int w = sel.w;
+    const int h = sel.h;
+
+    if (!liveScreenDc_)
+    {
+        liveScreenDc_ = GetDC(nullptr);
+        if (!liveScreenDc_)
+            return false;
+    }
+    if (!liveMemDc_)
+    {
+        liveMemDc_ = CreateCompatibleDC(liveScreenDc_);
+        if (!liveMemDc_)
+            return false;
+    }
+    if (!liveDib_ || liveDibW_ != w || liveDibH_ != h)
+    {
+        if (liveOldBitmap_)
+        {
+            SelectObject(liveMemDc_, liveOldBitmap_);
+            liveOldBitmap_ = nullptr;
+        }
+        if (liveDib_)
+        {
+            DeleteObject(liveDib_);
+            liveDib_ = nullptr;
+        }
+        liveBits_ = nullptr;
+        BITMAPINFO bmi{};
+        bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        bmi.bmiHeader.biWidth = w;
+        bmi.bmiHeader.biHeight = -h;      // 负高度：顶行在前
+        bmi.bmiHeader.biPlanes = 1;
+        bmi.bmiHeader.biBitCount = 32;
+        bmi.bmiHeader.biCompression = BI_RGB;
+        liveDib_ = CreateDIBSection(liveScreenDc_, &bmi, DIB_RGB_COLORS, &liveBits_, nullptr, 0);
+        if (!liveDib_ || !liveBits_)
+        {
+            liveDib_ = nullptr;
+            liveBits_ = nullptr;
+            return false;
+        }
+        liveOldBitmap_ = SelectObject(liveMemDc_, liveDib_);
+        liveDibW_ = w;
+        liveDibH_ = h;
+    }
+
+    // 选区为截图局部坐标；BitBlt 源用虚拟屏绝对坐标（多显示器负坐标需偏移）
+    const int absX = sel.x + virtualRect_.x;
+    const int absY = sel.y + virtualRect_.y;
+    if (!BitBlt(liveMemDc_, 0, 0, w, h, liveScreenDc_, absX, absY, SRCCOPY | CAPTUREBLT))
+    {
+        if (!liveCaptureWarned_)
+        {
+            liveCaptureWarned_ = true;
+            log::WarnW(L"选区实时预览抓取屏幕失败，错误码 " + std::to_wstring(GetLastError()));
+        }
+        return false;
+    }
+
+    // GDI 抓屏 alpha 为 0；D2D 位图为预乘 alpha，必须补 0xFF 才不透明
+    auto* px = static_cast<uint8_t*>(liveBits_);
+    const size_t bytes = static_cast<size_t>(w) * static_cast<size_t>(h) * 4;
+    for (size_t i = 3; i < bytes; i += 4)
+        px[i] = 0xFF;
+
+    ID2D1HwndRenderTarget* target = d2d_.Target();
+    if (!liveBitmap_ || liveBitmapW_ != w || liveBitmapH_ != h)
+    {
+        if (liveBitmap_)
+        {
+            liveBitmap_->Release();
+            liveBitmap_ = nullptr;
+        }
+        D2D1_BITMAP_PROPERTIES props{};
+        props.pixelFormat.format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        props.pixelFormat.alphaMode = D2D1_ALPHA_MODE_PREMULTIPLIED;
+        props.dpiX = 96.0f;
+        props.dpiY = 96.0f;
+        const HRESULT hr = target->CreateBitmap(
+            D2D1_SIZE_U{static_cast<UINT32>(w), static_cast<UINT32>(h)}, liveBits_,
+            static_cast<UINT32>(w * 4), props, &liveBitmap_);
+        if (FAILED(hr) || !liveBitmap_)
+        {
+            liveBitmap_ = nullptr;
+            liveBitmapW_ = liveBitmapH_ = 0;
+            return false;
+        }
+        liveBitmapW_ = w;
+        liveBitmapH_ = h;
+    }
+    else
+    {
+        const D2D1_RECT_U dst{0, 0, static_cast<UINT32>(w), static_cast<UINT32>(h)};
+        if (FAILED(liveBitmap_->CopyFromMemory(&dst, liveBits_, static_cast<UINT32>(w * 4))))
+        {
+            liveBitmap_->Release();
+            liveBitmap_ = nullptr;
+            liveBitmapW_ = liveBitmapH_ = 0;
+            return false;
+        }
+    }
+    return true;
+}
+
+namespace {
+
+// 另存为窗口候选：可见、尺寸合理且在屏幕内（排除最小化/-32000 的隐藏窗口）
+bool IsOnScreenDialogWindow(HWND h, DWORD* pid, wchar_t* cls, int clsCount, RECT* out)
+{
+    if (!IsWindowVisible(h))
+        return false;
+    if (pid)
+        GetWindowThreadProcessId(h, pid);
+    if (cls && clsCount > 0)
+        GetClassNameW(h, cls, clsCount);
+    if (!out || !GetWindowRect(h, out))
+        return false;
+    const int dw = out->right - out->left;
+    const int dh = out->bottom - out->top;
+    return dw >= 200 && dh >= 150 && out->left > -10000 && out->top > -10000;
+}
+
+} // namespace
+
+void OverlayWindow::PlaceSaveDialogAwayFromSelection()
+{
+    if (!hwnd_)
+        return;
+    ++dialogPlaceAttempts_;
+
+    // 找当前活动的另存为窗口：优先本进程标准对话框（#32770，且矩形在屏幕内）；
+    // 部分桌面外观工具（如 WacOS 外壳）会把 IFileSaveDialog 显示在独立进程的 ArquivosJanela 窗口里，
+    // 此时本进程 #32770 停在屏幕外 (-32000)，用屏幕内的 ArquivosJanela 作为备用目标。
+    struct FindCtx
+    {
+        DWORD pid = 0;
+        HWND dialog = nullptr;
+        bool desktopShellDialog = false;
+    } ctx;
+    ctx.pid = GetCurrentProcessId();
+    EnumWindows(
+        [](HWND h, LPARAM lp) -> BOOL {
+            auto* c = reinterpret_cast<FindCtx*>(lp);
+            DWORD pid = 0;
+            wchar_t cls[64]{};
+            RECT r{};
+            if (!IsOnScreenDialogWindow(h, &pid, cls, 64, &r) || pid != c->pid ||
+                std::wcscmp(cls, L"#32770") != 0)
+                return TRUE;
+            c->dialog = h;
+            return FALSE;
+        },
+        reinterpret_cast<LPARAM>(&ctx));
+    if (!ctx.dialog)
+    {
+        EnumWindows(
+            [](HWND h, LPARAM lp) -> BOOL {
+                auto* c = reinterpret_cast<FindCtx*>(lp);
+                wchar_t cls[64]{};
+                RECT r{};
+                if (!IsOnScreenDialogWindow(h, nullptr, cls, 64, &r) ||
+                    std::wcscmp(cls, L"ArquivosJanela") != 0)
+                    return TRUE;
+                c->dialog = h;
+                c->desktopShellDialog = true;
+                return FALSE;
+            },
+            reinterpret_cast<LPARAM>(&ctx));
+    }
+
+    bool done = false;
+    if (ctx.dialog)
+    {
+        RECT dr{};
+        if (GetWindowRect(ctx.dialog, &dr))
+        {
+            const int dw = dr.right - dr.left;
+            const int dh = dr.bottom - dr.top;
+            if (dw >= 200 && dh >= 150)
+            {
+                const Rect selLocal = selection_.Current();
+                const Rect sel{virtualRect_.x + selLocal.x, virtualRect_.y + selLocal.y, selLocal.w, selLocal.h};
+                const Rect dlg{dr.left, dr.top, dw, dh};
+                const auto overlap = [](const Rect& a, const Rect& b) -> long long {
+                    const int l = (std::max)(a.x, b.x);
+                    const int t = (std::max)(a.y, b.y);
+                    const int r = (std::min)(a.Right(), b.Right());
+                    const int bo = (std::min)(a.Bottom(), b.Bottom());
+                    return (r > l && bo > t) ? static_cast<long long>(r - l) * (bo - t) : 0;
+                };
+                if (overlap(dlg, sel) == 0)
+                {
+                    done = true;
+                }
+                else if (dialogPlaceMoves_ < 3 && sel.w > 0 && sel.h > 0)
+                {
+                    RECT selRect{sel.x, sel.y, sel.Right(), sel.Bottom()};
+                    HMONITOR mon = MonitorFromRect(&selRect, MONITOR_DEFAULTTONEAREST);
+                    MONITORINFO mi{};
+                    mi.cbSize = sizeof(mi);
+                    Rect work{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+                    if (mon && GetMonitorInfoW(mon, &mi))
+                        work = Rect{mi.rcWork.left, mi.rcWork.top,
+                                    mi.rcWork.right - mi.rcWork.left, mi.rcWork.bottom - mi.rcWork.top};
+                    const Point target = ui::DialogAvoidSelection(sel, Size{dw, dh}, work, 8);
+                    if (dr.left == target.x && dr.top == target.y)
+                    {
+                        done = true;
+                    }
+                    else
+                    {
+                    SetWindowPos(ctx.dialog, nullptr, target.x, target.y, 0, 0,
+                                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                    if (ctx.desktopShellDialog)
+                    {
+                        // 同步挪动该外壳的窗口阴影，避免阴影残留在原位置
+                        const int delta[2] = {target.x - dr.left, target.y - dr.top};
+                        EnumWindows(
+                            [](HWND h, LPARAM lp) -> BOOL {
+                                auto* d = reinterpret_cast<const int*>(lp);
+                                if (!IsWindowVisible(h))
+                                    return TRUE;
+                                wchar_t cls[64]{};
+                                if (GetClassNameW(h, cls, 64) <= 0 || std::wcscmp(cls, L"ArquivosSombra") != 0)
+                                    return TRUE;
+                                RECT sr{};
+                                if (GetWindowRect(h, &sr))
+                                    SetWindowPos(h, nullptr, sr.left + d[0], sr.top + d[1], 0, 0,
+                                                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                                return TRUE;
+                            },
+                            reinterpret_cast<LPARAM>(delta));
+                    }
+                    ++dialogPlaceMoves_;
+                    log::InfoW(L"另存为对话框已避开选区（避免遮挡选区）");
+                    if (dialogPlaceMoves_ >= 3)
+                        done = true;
+                    }
+                }
+            }
+        }
+    }
+
+    if (done || dialogPlaceAttempts_ >= 25)
+        KillTimer(hwnd_, kSaveDialogTimer);
 }
 
 // ============ 绘制 ============
 
 void OverlayWindow::RequestPaint(bool force)
 {
+    // 录制选区实时预览随选区状态启停（点录制图标 / 录制模式框选 / 取消设置）
+    SyncLivePreview();
+
     // 只在画面状态变化时才请求重绘；拖动中的多次请求由系统合并
     const Rect now = selection_.Current();
     if (!force && selection_.Mode() == drawnMode_ && Same(now, drawnRect_) &&
@@ -1513,6 +2021,14 @@ void OverlayWindow::RenderFrame()
         {
             // 渲染目标重建后，旧位图已失效，需要重新创建并再画一次
             bitmap_ = d2d_.CreateBitmap(shot_);
+            if (liveBitmap_)
+            {
+                liveBitmap_->Release();
+                liveBitmap_ = nullptr;
+                liveBitmapW_ = liveBitmapH_ = 0;
+            }
+            if (livePreviewActive_)
+                UpdateLivePreviewBitmap();
             d2d_.Render([this](ID2D1HwndRenderTarget* target) { Draw(target); }, nullptr);
         }
     }
@@ -1565,31 +2081,46 @@ void OverlayWindow::Draw(ID2D1HwndRenderTarget* target)
         }
     }
 
+    // 2.5 录制选区实时预览：覆盖冻结截图，让选区内的视频 / 桌面继续正常播放。
+    // liveBitmap_ 本身就是按当前选区裁剪的位图，源矩形必须是 (0,0,sel.w,sel.h)，
+    // 不能把选区在屏幕上的局部坐标当作源矩形，否则会出现放大 / 偏移。
+    if (hasSel && livePreviewActive_ && liveBitmap_ &&
+        liveBitmapW_ == sel.w && liveBitmapH_ == sel.h)
+    {
+        const D2D1_RECT_F src{0.0f, 0.0f, static_cast<float>(sel.w), static_cast<float>(sel.h)};
+        target->DrawBitmap(liveBitmap_, ToRectF(sel), 1.0f,
+                           D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, src);
+    }
+
     if (hasSel)
     {
-        // 3. 标注：裁剪到选区，按截图坐标 1:1 绘制（当前标注与正在拖拽的标注都画）
-        target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-        target->PushAxisAlignedClip(ToRectF(sel), D2D1_ANTIALIAS_MODE_ALIASED);
-        annotate::DrawAll(target, d2d_, annotations_.Items());
-        if (drawing_)
+        // 3. 标注：裁剪到选区，按截图坐标 1:1 绘制（当前标注与正在拖拽的标注都画）。
+        // 待录制阶段（armed_）绘制图形无效，不绘制，避免让人误以为会录入视频
+        if (!armed_)
         {
-            annotate::DrawAnnotation(target, d2d_, drafting_);
-
-            // 框选马赛克拖动中：额外画白色虚线外框，松开后不保留
-            if (drafting_.type == annotate::Tool::Mosaic && mosaicMode_ == annotate::MosaicMode::Box)
+            target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            target->PushAxisAlignedClip(ToRectF(sel), D2D1_ANTIALIAS_MODE_ALIASED);
+            annotate::DrawAll(target, d2d_, annotations_.Items());
+            if (drawing_)
             {
-                if (ID2D1SolidColorBrush* white = d2d_.Brush(kWhite))
+                annotate::DrawAnnotation(target, d2d_, drafting_);
+
+                // 框选马赛克拖动中：额外画白色虚线外框，松开后不保留
+                if (drafting_.type == annotate::Tool::Mosaic && mosaicMode_ == annotate::MosaicMode::Box)
                 {
-                    const float l = drafting_.p1.x < drafting_.p2.x ? drafting_.p1.x : drafting_.p2.x;
-                    const float t = drafting_.p1.y < drafting_.p2.y ? drafting_.p1.y : drafting_.p2.y;
-                    const float r = drafting_.p1.x < drafting_.p2.x ? drafting_.p2.x : drafting_.p1.x;
-                    const float b = drafting_.p1.y < drafting_.p2.y ? drafting_.p2.y : drafting_.p1.y;
-                    DrawDashedRect(d2d_, target, D2D1_RECT_F{l, t, r, b}, white);
+                    if (ID2D1SolidColorBrush* white = d2d_.Brush(kWhite))
+                    {
+                        const float l = drafting_.p1.x < drafting_.p2.x ? drafting_.p1.x : drafting_.p2.x;
+                        const float t = drafting_.p1.y < drafting_.p2.y ? drafting_.p1.y : drafting_.p2.y;
+                        const float r = drafting_.p1.x < drafting_.p2.x ? drafting_.p2.x : drafting_.p1.x;
+                        const float b = drafting_.p1.y < drafting_.p2.y ? drafting_.p2.y : drafting_.p1.y;
+                        DrawDashedRect(d2d_, target, D2D1_RECT_F{l, t, r, b}, white);
+                    }
                 }
             }
+            target->PopAxisAlignedClip();
+            target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
         }
-        target->PopAxisAlignedClip();
-        target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
 
         // 4. 选区边框 1.5 px（向内收 0.75，保证画在选区内侧）
         if (ID2D1SolidColorBrush* accent = d2d_.Brush(kAccent))
@@ -1797,6 +2328,13 @@ LRESULT OverlayWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 CommitText();
             return 0;
         }
+        // 待录制阶段：ESC 取消；其余快捷键忽略，只能点击左上角「开始录制」开始
+        if (armed_)
+        {
+            if (wp == VK_ESCAPE)
+                Finish(EndReason::Cancelled);
+            return 0;
+        }
         if (wp == VK_ESCAPE)
         {
             // 面板打开时 ESC 只关面板，不退出截图会话
@@ -1805,7 +2343,7 @@ LRESULT OverlayWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             else
                 Finish(EndReason::Cancelled);
         }
-        else if (selection_.Mode() == SelMode::Adjust)
+        else if (!recordMode_ && selection_.Mode() == SelMode::Adjust)
         {
             // Enter / Ctrl+C：复制；Ctrl+S：另存为。其余按键不响应
             const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
@@ -1818,16 +2356,10 @@ LRESULT OverlayWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 RequestPaint(true);
             }
             else if (wp == VK_RETURN)
-            {
-                // 录制模式：Enter 确认选区开录，不复制到剪贴板
-                if (recordMode_)
-                    Finish(EndReason::Record);
-                else
-                    DoCopy();
-            }
-            else if (!recordMode_ && (ctrl && wp == 'C'))
                 DoCopy();
-            else if (!recordMode_ && ctrl && wp == 'S')
+            else if (ctrl && wp == 'C')
+                DoCopy();
+            else if (ctrl && wp == 'S')
                 DoSave();
         }
         return 0;

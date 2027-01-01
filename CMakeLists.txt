@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 
 # 唯一版本号来源；vcpkg.json 的 version 只用于依赖清单，改动会使全部 vcpkg 依赖 ABI 失效并触发全量重编，故固定不随程序版本升级
-project(SnapLite VERSION 1.0.3 LANGUAGES C CXX RC)
+project(SnapLite VERSION 1.0.8 LANGUAGES C CXX RC)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -89,9 +89,14 @@ set(SNAPLITE_CORE_SOURCES
     # v1.0.3 区域录制第 2 步：抓帧与状态机（纯逻辑在 record/RecordMath.h，无 Windows 头）
     src/record/FrameGrabber.cpp
     src/record/RecordController.cpp
+    # v1.0.4 录制设置对话框与 WASAPI 音频采集（纯逻辑在 record/RecordOptions.h）
+    src/record/AudioCapture.cpp
+    # v1.0.7 录制入口与设置交互重构
+    src/record/RecordOptions.cpp
+    src/record/PointerHighlight.cpp
 )
 # 阶段 2a：截图会话（遮罩窗口依赖 D2D / DWrite）
-# v1.0.3 第 3 步：录制控制条窗口依赖 comctl32 的进度条控件
+# 设置 / 帮助 / 关于窗口使用 comctl32 公共控件（录制边框与左上角控制条为 GDI 自绘）
 set(SNAPLITE_CAPTURE_SOURCES
     src/ui/D2D.cpp
     src/ui/ToolbarView.cpp
@@ -100,6 +105,7 @@ set(SNAPLITE_CAPTURE_SOURCES
     src/capture/OverlayWindow.cpp
     src/capture/CaptureSession.cpp
     src/record/RecordControlBar.cpp
+    src/record/RecordSettingsPopover.cpp
 )
 
 add_executable(SnapLite WIN32
@@ -167,6 +173,7 @@ add_executable(SnapLite_tests
     test/test_stage4a.cpp
     test/test_stage4b.cpp
     test/test_stage5.cpp
+    test/test_stage7_probe.cpp
     test/test_record.cpp
     src/app/AutoStart.cpp
     src/record/VideoEncoder.cpp

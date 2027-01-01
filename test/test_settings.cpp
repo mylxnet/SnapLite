@@ -67,6 +67,22 @@ TEST_CASE("U13 文件损坏时改名为 .bad 并使用默认值")
     CHECK(snaplite::paths::FileExists(path + L".bad"));
 }
 
+TEST_CASE("U16 录制快捷键与截图快捷键大小写不同但语义重复时回退默认")
+{
+    testutil::TempRoot root(L"settings_u16");
+
+    const std::string dup = R"({
+        "Hotkey": "Control|Shift|O",
+        "RecordHotkey": "control|shift|o"
+    })";
+    REQUIRE(testutil::WriteText(snaplite::paths::GetSettingsPath(), dup));
+
+    const Settings s = snaplite::settings::Load();
+    CHECK(s.hotkey == L"Control|Shift|O");
+    CHECK(s.recordHotkey == Settings{}.recordHotkey);
+    CHECK(s.recordHotkey != L"control|shift|o");
+}
+
 TEST_CASE("U13b 保存后原子落盘并可重新读取")
 {
     testutil::TempRoot root(L"settings_save");

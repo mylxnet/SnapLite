@@ -1,6 +1,7 @@
-// v1.0.3 区域录制 · 第 1 步基础能力纯逻辑用例
-// 覆盖：默认视频文件名/目录、文件名校验、录制设置字段读写与向后兼容、录制热键校验。
-// 注意：Media Foundation 编码与窗口交互不在本机 macOS 验证，由 Windows 端人工验收清单覆盖。
+// v1.0.3 区域录制 · 第 1 步基础能力纯逻辑用例（v1.0.4 增补录制设置 / 音频时间轴用例）
+// 覆盖：默认视频文件名/目录、文件名校验、录制设置字段读写与向后兼容、录制热键校验、
+// 画质档位、声音来源、保存路径与文件名强校验、AAC 时间轴与混音饱和。
+// 注意：Media Foundation 编码、WASAPI 采集与窗口交互需 Windows 实机验收（见 doc/TEST.md）。
 #include <doctest/doctest.h>
 
 #include <climits>
@@ -10,7 +11,11 @@
 
 #include "capture/Geometry.h"
 #include "capture/ScreenShot.h"
+#include "record/AudioLevel.h"
+#include "record/PointerHighlight.h"
 #include "record/RecordMath.h"
+#include "record/RecordOptions.h"
+#include "record/RecordOverlayLayout.h"
 #include "settings/Settings.h"
 #include "settings/Validate.h"
 #include "util/Paths.h"
@@ -316,13 +321,387 @@ TEST_CASE("R15 一次录制的配置闭环：对齐 → 码率 → 时间戳 →
     const snaplite::capture::Rect region = AlignEvenRect({-1920, -300, 1921, 1081});
     CHECK(region.w == 1920);
     CHECK(region.h == 1080);
-    CHECK(region.w % 2 == 0 && region.h % 2 == 0);
+    CHECK(region.w % 2 == 0);
+    CHECK(region.h % 2 == 0);
 
     constexpr int fps = 30;
     const uint32_t bitrate = AutoBitrate(region.w, region.h, fps);
-    CHECK(bitrate >= 2'000'000u && bitrate <= 12'000'000u);
+    CHECK(bitrate >= 2'000'000u);
+    CHECK(bitrate <= 12'000'000u);
 
     const uint64_t frames = static_cast<uint64_t>(fps) * 12;   // 录制 12 秒
     CHECK(FrameTimestampHns(frames, fps) == 12 * kHnsPerSecond);
     CHECK(FormatElapsed(FrameTimestampHns(frames, fps) / kHnsPerSecond) == L"00:00:12");
+}
+
+TEST_CASE("R16 录制控制条左上角定位：上方外侧、贴顶时放内侧、右边钳制、多屏负坐标")
+{
+    using namespace snaplite::record;
+    const snaplite::capture::Rect work{0, 0, 1920, 1080};
+
+    const auto above = PlaceBarTopLeft({500, 300, 400, 300}, {330, 34}, work, 6);
+    CHECK(above.x == 500);
+    CHECK(above.y == 260);
+    CHECK(above.w == 330);
+    CHECK(above.h == 34);
+
+    const auto inside = PlaceBarTopLeft({500, 20, 400, 300}, {330, 34}, work, 6);
+    CHECK(inside.x == 500);
+    CHECK(inside.y == 26);
+
+    const auto clamped = PlaceBarTopLeft({1800, 300, 100, 100}, {330, 34}, work, 6);
+    CHECK(clamped.x == 1920 - 330);
+
+    const snaplite::capture::Rect workLeft{-1920, 0, 1920, 1080};
+    const auto negative = PlaceBarTopLeft({-1000, 300, 400, 300}, {330, 34}, workLeft, 6);
+    CHECK(negative.x == -1000);
+    CHECK(negative.y == 260);
+}
+
+// === v1.0.4 录制设置与声音：纯逻辑用例 =====================================
+
+TEST_CASE("R17 画质档位：三档帧率 / 码率上限 / AAC 码率与默认最小文件")
+{
+    using namespace snaplite::record;
+    const QualityInfo minInfo = QualityInfoFor(QualityPreset::MinFile);
+    CHECK(minInfo.label == std::wstring(L"最小文件"));
+    CHECK(minInfo.fps == 24);
+    CHECK(minInfo.bitrateCapMbps == 2);
+    CHECK(minInfo.aacKbps == 96);
+    CHECK(std::wstring(minInfo.comboText).find(L"最小文件") != std::wstring::npos);
+
+    const QualityInfo balanced = QualityInfoFor(QualityPreset::Balanced);
+    CHECK(balanced.fps == 30);
+    CHECK(balanced.bitrateCapMbps == 4);
+    CHECK(balanced.aacKbps == 128);
+
+    const QualityInfo hd = QualityInfoFor(QualityPreset::Hd);
+    CHECK(hd.fps == 30);
+    CHECK(hd.bitrateCapMbps == 8);
+    CHECK(hd.aacKbps == 160);
+
+    // 枚举与下拉下标互逆
+    for (int i = 0; i <= 2; ++i)
+        CHECK(QualityIndexFor(QualityPresetFromIndex(i)) == i);
+    CHECK(QualityPresetFromIndex(0) == QualityPreset::MinFile);
+    CHECK(QualityIndexFor(QualityPreset::MinFile) == 0);   // 默认档位
+}
+
+TEST_CASE("R18 声音来源：标签 / 说明与下拉顺序映射")
+{
+    using namespace snaplite::record;
+    const AudioModeInfo off = AudioModeInfoFor(AudioMode::Off);
+    CHECK(off.label == std::wstring(L"关闭"));
+    CHECK(std::wstring(off.detail).find(L"不录制声音") != std::wstring::npos);
+
+    const AudioModeInfo sys = AudioModeInfoFor(AudioMode::System);
+    CHECK(sys.label == std::wstring(L"系统声音"));
+    CHECK(std::wstring(sys.comboText).find(L"默认播放设备回环") != std::wstring::npos);
+
+    const AudioModeInfo mic = AudioModeInfoFor(AudioMode::Mic);
+    CHECK(mic.label == std::wstring(L"麦克风"));
+    CHECK(std::wstring(mic.detail).find(L"默认麦克风设备") != std::wstring::npos);
+
+    const AudioModeInfo both = AudioModeInfoFor(AudioMode::Both);
+    CHECK(both.label == std::wstring(L"系统声音 + 麦克风"));
+    CHECK(std::wstring(both.detail).find(L"回声") != std::wstring::npos);
+
+    CHECK(AudioSourceFromComboIndex(0) == AudioMode::System);
+    CHECK(AudioSourceFromComboIndex(1) == AudioMode::Mic);
+    CHECK(AudioSourceFromComboIndex(2) == AudioMode::Both);
+    CHECK(AudioSourceComboIndex(AudioMode::System) == 0);
+    CHECK(AudioSourceComboIndex(AudioMode::Mic) == 1);
+    CHECK(AudioSourceComboIndex(AudioMode::Both) == 2);
+}
+
+TEST_CASE("R19 保存位置校验：只接受合法 Windows 绝对路径")
+{
+    using namespace snaplite::record;
+    CHECK(ValidateRecordDir(L"C:\\Users\\Administrator\\Videos").empty());
+    CHECK(ValidateRecordDir(L"  D:\\录屏  ").empty());          // 两端空白自动去除
+    CHECK(ValidateRecordDir(L"D:/录屏").empty());
+    CHECK(ValidateRecordDir(L"\\\\server\\share\\dir").empty()); // UNC 路径
+
+    CHECK_FALSE(ValidateRecordDir(L"").empty());
+    CHECK_FALSE(ValidateRecordDir(L"   ").empty());
+    CHECK_FALSE(ValidateRecordDir(L"Videos").empty());          // 相对路径
+    CHECK_FALSE(ValidateRecordDir(L"C:Videos").empty());        // 缺分隔符
+    CHECK_FALSE(ValidateRecordDir(L"C:\\a<b").empty());
+    CHECK_FALSE(ValidateRecordDir(L"C:\\a?b").empty());
+    CHECK_FALSE(ValidateRecordDir(L"C:\\a\"b").empty());
+    CHECK_FALSE(ValidateRecordDir(L"C:\\a|b").empty());
+    CHECK_FALSE(ValidateRecordDir(L"C:\\a:b").empty());         // 盘符后不允许冒号
+    CHECK_FALSE(ValidateRecordDir(L"C:\\\\a").empty());         // 连续分隔符
+    CHECK_FALSE(ValidateRecordDir(std::wstring(L"C:\\a") + wchar_t(1)).empty());
+}
+
+TEST_CASE("R20 文件名校验：非法字符 / 缺少 .mp4 / 保留名 / 仅扩展名均在设置阶段拦截")
+{
+    using namespace snaplite::record;
+    CHECK(ValidateRecordFileName(L"SnapLite_20261231_193631.mp4").empty());
+    CHECK(ValidateRecordFileName(L"录屏.mp4").empty());
+    CHECK(ValidateRecordFileName(L"  a.b.MP4  ").empty());      // 扩展名不区分大小写
+
+    CHECK_FALSE(ValidateRecordFileName(L"").empty());
+    CHECK_FALSE(ValidateRecordFileName(L"   ").empty());
+    CHECK_FALSE(ValidateRecordFileName(L"录屏").empty());       // 缺少 .mp4
+    CHECK_FALSE(ValidateRecordFileName(L"录屏.avi").empty());
+    CHECK_FALSE(ValidateRecordFileName(L"a/b.mp4").empty());
+    CHECK_FALSE(ValidateRecordFileName(L"a\\b.mp4").empty());
+    CHECK_FALSE(ValidateRecordFileName(L"a*b.mp4").empty());
+    CHECK_FALSE(ValidateRecordFileName(L"a?b.mp4").empty());
+    CHECK_FALSE(ValidateRecordFileName(L"a:b.mp4").empty());
+    CHECK_FALSE(ValidateRecordFileName(L"a\"b.mp4").empty());
+    CHECK_FALSE(ValidateRecordFileName(L"a|b.mp4").empty());
+    CHECK_FALSE(ValidateRecordFileName(L".mp4").empty());       // 只有扩展名
+    CHECK_FALSE(ValidateRecordFileName(L"   .mp4").empty());
+    CHECK_FALSE(ValidateRecordFileName(L"CON.mp4").empty());    // 保留名
+    CHECK_FALSE(ValidateRecordFileName(L"con.MP4").empty());
+    CHECK_FALSE(ValidateRecordFileName(L"COM1.mp4").empty());
+    CHECK_FALSE(ValidateRecordFileName(L"a.mp4.").empty());     // 末尾多点
+    CHECK_FALSE(ValidateRecordFileName(std::wstring(L"a.mp4") + wchar_t(7)).empty());
+}
+
+TEST_CASE("R21 路径拼接：去末尾分隔符、保留盘符根目录、支持正斜杠")
+{
+    using namespace snaplite::record;
+    CHECK(JoinRecordPath(L"C:\\Users\\Administrator\\Videos\\", L"a.mp4") ==
+          L"C:\\Users\\Administrator\\Videos\\a.mp4");
+    CHECK(JoinRecordPath(L"C:\\", L"a.mp4") == L"C:\\a.mp4");
+    CHECK(JoinRecordPath(L"D:/录屏/", L"b.mp4") == L"D:/录屏/b.mp4");
+    CHECK(JoinRecordPath(L"  C:\\V  ", L"  c.mp4  ") == L"C:\\V\\c.mp4");
+    CHECK(JoinRecordPath(L"", L"x.mp4") == L"x.mp4");
+    CHECK(TrimDirSeparators(L"C:\\") == L"C:\\");
+    CHECK(TrimDirSeparators(L"C:\\a\\b\\\\") == L"C:\\a\\b");
+    CHECK(TrimText(L"  abc  ") == L"abc");
+}
+
+TEST_CASE("R22 AAC 音频时间轴按采样帧计算，暂停不跳号；混音饱和不溢出")
+{
+    using namespace snaplite::record;
+    CHECK(kAudioSampleRate == 48000);
+    CHECK(kAudioChunkFrames == 480);
+    CHECK(AudioTimestampHns(0) == 0);
+    CHECK(AudioTimestampHns(480) == 100'000);             // 10 ms = 100,000 * 100ns
+    CHECK(AudioTimestampHns(48000) == 10'000'000);        // 1 s
+    CHECK(AudioTimestampHns(48001) - AudioTimestampHns(48000) == 208);  // 10^7/48000 = 208.33
+    CHECK(AudioTimestampHns(1000, 0) == 0);
+    CHECK(AudioTimestampHns(1000, -48000) == 0);
+    // 极大采样序号饱和到 INT64_MAX，不溢出为负数
+    CHECK(AudioTimestampHns(UINT64_MAX) == INT64_MAX);
+
+    CHECK(MixPcmSample(0.0f, 0.0f) == 0);
+    CHECK(MixPcmSample(0.5f, 0.25f) == 24575);            // 0.75 * 32767
+    CHECK(MixPcmSample(1.5f, 0.0f) == 32767);             // 正溢出钳制
+    CHECK(MixPcmSample(-2.0f, 0.0f) == -32768);           // 负溢出钳制
+    CHECK(MixPcmSample(0.8f, 0.8f) == 32767);             // 双声道混合后仍饱和
+}
+
+TEST_CASE("R23 RecordOptions 默认值与默认文件名格式（v1.0.7 入口分离）")
+{
+    using namespace snaplite::record;
+    const RecordOptions defaults;
+    CHECK(defaults.dir.empty());
+    CHECK(defaults.fileName.empty());
+    CHECK(defaults.quality == QualityPreset::MinFile);
+    CHECK(defaults.audio == AudioMode::Off);
+    CHECK_FALSE(defaults.pointerHighlight);
+
+    const std::wstring name = DefaultFileName();
+    REQUIRE(name.size() == 28u);                          // SnapLite_yyyyMMdd_HHmmss.mp4
+    CHECK(name.rfind(L"SnapLite_", 0) == 0);
+    CHECK(name.substr(name.size() - 4) == L".mp4");
+    for (size_t i = 9; i < name.size() - 4; ++i)
+    {
+        if (i == 17)
+            CHECK(name[i] == L'_');
+        else
+        {
+            CHECK(name[i] >= L'0');
+            CHECK(name[i] <= L'9');
+        }
+    }
+    CHECK(ValidateRecordFileName(name).empty());
+}
+
+// === v1.0.7 录制设置浮层定位：纯逻辑用例 R25–R27 =====================
+
+TEST_CASE("R25 PlacePopoverNear 优先放在控制条下方，下方空间不足转上方")
+{
+    using namespace snaplite::record;
+    const snaplite::capture::Rect work{0, 0, 1920, 1080};
+    const snaplite::capture::Size pop{380, 420};
+
+    // 控制条在左上方、下方空间充足 → 紧贴下方，间距默认 8
+    const auto below = PlacePopoverNear({500, 300, 330, 34}, pop, work);
+    CHECK(below.x == 500);
+    CHECK(below.y == 300 + 34 + 8);
+    CHECK(below.w == 380);
+    CHECK(below.h == 420);
+
+    // 下方放不下（742 + 420 > 1080）→ 转到控制条上方
+    const auto above = PlacePopoverNear({500, 700, 330, 34}, pop, work);
+    CHECK(above.x == 500);
+    CHECK(above.y == 700 - 420 - 8);
+    CHECK(above.w == 380);
+    CHECK(above.h == 420);
+}
+
+TEST_CASE("R26 PlacePopoverNear 横坐标在工作区内夹取（左右边界与浮层过宽）")
+{
+    using namespace snaplite::record;
+    const snaplite::capture::Rect work{0, 0, 1920, 1080};
+    const snaplite::capture::Size pop{380, 420};
+
+    // 靠右：控制条 x=1800 → x 夹到 1920-380=1540
+    const auto clampedRight = PlacePopoverNear({1800, 300, 330, 34}, pop, work);
+    CHECK(clampedRight.x == 1920 - 380);
+    CHECK(clampedRight.y == 300 + 34 + 8);
+
+    // 靠左：控制条 x=-100 → x 夹到工作区左边界 0
+    const auto clampedLeft = PlacePopoverNear({-100, 300, 100, 34}, pop, work);
+    CHECK(clampedLeft.x == 0);
+
+    // 浮层比工作区还宽：贴左边，不产生负坐标
+    const snaplite::capture::Rect narrow{100, 0, 200, 600};
+    const auto tooWide = PlacePopoverNear({120, 100, 80, 34}, {380, 420}, narrow);
+    CHECK(tooWide.x == 100);
+
+    // 多屏负坐标工作区
+    const snaplite::capture::Rect workLeft{-1920, 0, 1920, 1080};
+    const auto negative = PlacePopoverNear({-1000, 300, 330, 34}, pop, workLeft);
+    CHECK(negative.x == -1000);
+    CHECK(negative.y == 300 + 34 + 8);
+}
+
+TEST_CASE("R27 PlacePopoverNear 支持自定义间距与贴底判定边界")
+{
+    using namespace snaplite::record;
+    const snaplite::capture::Rect work{0, 0, 1920, 1080};
+    const snaplite::capture::Size pop{380, 420};
+
+    // 自定义 gap=16
+    const auto gap16 = PlacePopoverNear({100, 100, 330, 34}, pop, work, 16);
+    CHECK(gap16.y == 100 + 34 + 16);
+
+    // 刚好贴底（y+gap+h == work.Bottom()）仍算下方可放
+    const auto exactFit = PlacePopoverNear({100, 1080 - 420 - 8 - 34, 330, 34}, pop, work, 8);
+    CHECK(exactFit.y == 1080 - 420);
+
+    // 再低 1 像素就转上方
+    const int yJustLow = 1080 - 420 - 8 - 34 + 1;
+    const auto fallbackAbove = PlacePopoverNear({100, yJustLow, 330, 34}, pop, work, 8);
+    CHECK(fallbackAbove.y == yJustLow - 420 - 8);
+}
+
+
+// === v1.0.7 音量电平与指针高亮：纯逻辑用例 R28–R29 =======================
+
+TEST_CASE("R28 ComputeRms 归一化电平：静音为 0、满幅约为 1、空输入返回 0")
+{
+    using namespace snaplite::record;
+    CHECK(ComputeRms(nullptr, 0) == 0.0f);
+    CHECK(ComputeRms(nullptr, 10) == 0.0f);
+    const int16_t silent[4] = {0, 0, 0, 0};
+    CHECK(ComputeRms(silent, 0) == 0.0f);
+    CHECK(ComputeRms(silent, 2) == 0.0f);
+
+    // 双声道各 2 帧全满幅 → RMS = 1.0
+    const int16_t full[4] = {32767, 32767, -32768, -32768};
+    const float fullRms = ComputeRms(full, 2);
+    CHECK(fullRms > 0.99f);
+    CHECK(fullRms <= 1.0f);
+
+    // 半幅正弦近似：电平落在 0..1 且随幅度增大
+    const int16_t half[4] = {8192, 8192, 8192, 8192};
+    const float halfRms = ComputeRms(half, 2);
+    CHECK(halfRms > 0.0f);
+    CHECK(halfRms < fullRms);
+}
+
+TEST_CASE("R29 DrawPointerRing 真实像素混合：中心变化、四角不变、越界裁剪安全")
+{
+    using namespace snaplite::record;
+    // 8x8 BGRA32 全 0 缓冲区，stride = 8*4 = 32 字节
+    constexpr int w = 8, h = 8, stride = w * 4;
+    std::vector<uint8_t> buf(static_cast<size_t>(stride) * h, 0);
+
+    // radius=3（<=3 时内半径取 0，中心像素也会被混合）
+    DrawPointerRing(buf.data(), w, h, stride, 4, 4, 3, 0.5f);
+
+    auto at = [](std::vector<uint8_t>& b, int rowStride, int x, int y) -> const uint8_t* {
+        return b.data() + static_cast<size_t>(y) * static_cast<size_t>(rowStride) +
+               static_cast<size_t>(x) * 4;
+    };
+    // 中心像素已从 0 变为混合色（B=0xE3, G=0x3F, R=0x4B 的一半）
+    CHECK(at(buf, stride, 4, 4)[0] > 0);
+    CHECK(at(buf, stride, 4, 4)[1] > 0);
+    CHECK(at(buf, stride, 4, 4)[2] > 0);
+    // 四角距中心平方距离 32 > 9，必须保持全 0
+    for (const auto& corner : {std::pair{0, 0}, std::pair{7, 0}, std::pair{0, 7}, std::pair{7, 7}})
+    {
+        const uint8_t* p = at(buf, stride, corner.first, corner.second);
+        CHECK(p[0] == 0);
+        CHECK(p[1] == 0);
+        CHECK(p[2] == 0);
+        CHECK(p[3] == 0);
+    }
+
+    // 大半径且圆心贴近画面角落：自动裁剪，不越界崩溃；环只覆盖界内部分
+    constexpr int bigW = 40, bigH = 40, bigStride = bigW * 4;
+    std::vector<uint8_t> big(static_cast<size_t>(bigStride) * bigH, 0);
+    DrawPointerRing(big.data(), bigW, bigH, bigStride, 2, 2, 16, 0.5f);
+    // 圆心 (2,2) 距离平方 0 < 内半径 13²，内孔保持全 0
+    CHECK(at(big, bigStride, 2, 2)[0] == 0);
+    // (2, 2+15) 距圆心 15 ∈ [13,16]，位于界内环上，应被混合
+    CHECK(at(big, bigStride, 2, 17)[0] > 0);
+    // 环上但超出画面左边的像素不存在于缓冲区：最左侧一列未越界访问且距圆心恰在环上的
+    // (0, 13) 距圆心 sqrt(4+121)≈11.18 < 13 为内孔，不应被改写
+    CHECK(at(big, bigStride, 0, 13)[0] == 0);
+
+    // 空指针 / 非法尺寸 / 非正参数安全返回
+    DrawPointerRing(nullptr, bigW, bigH, bigStride, 0, 0, 3, 0.5f);
+    DrawPointerRing(big.data(), 0, bigH, bigStride, 0, 0, 3, 0.5f);
+    DrawPointerRing(big.data(), bigW, bigH, bigStride, 0, 0, 0, 0.5f);
+    DrawPointerRing(big.data(), bigW, bigH, bigStride, 0, 0, 3, 0.0f);
+}
+
+// === v1.0.7 审查修复：目标文件存在性拦截 & 快捷键语义重复校验 R30–R31 ============
+
+TEST_CASE("R30 ValidateRecordTarget 拦截已存在目标文件，仅语法合法且不存在时通过")
+{
+    using namespace snaplite::record;
+    testutil::TempRoot root(L"record_target");
+
+    const std::wstring dir = root.Root() + L"\\Videos";
+    REQUIRE(snaplite::paths::EnsureDir(dir));
+
+    // 语法错误优先返回对应错误
+    CHECK_FALSE(ValidateRecordTarget(L"", L"a.mp4").empty());
+    CHECK_FALSE(ValidateRecordTarget(dir, L"a.avi").empty());
+
+    // 目标不存在 → 通过
+    CHECK(ValidateRecordTarget(dir, L"new.mp4").empty());
+
+    // 目标已存在（0 字节也要拦截，避免启动失败时被误删）→ 返回明确错误
+    const std::wstring existing = dir + L"\\exists.mp4";
+    REQUIRE(testutil::WriteText(existing, ""));
+    const std::wstring err = ValidateRecordTarget(dir, L"exists.mp4");
+    CHECK_FALSE(err.empty());
+    CHECK(err.find(L"已存在") != std::wstring::npos);
+    CHECK(snaplite::paths::FileExists(existing));
+}
+
+TEST_CASE("R31 ValidateSettings 快捷键重复按语义（大小写/别名）判断")
+{
+    using namespace snaplite::settings;
+    Settings s;
+    s.hotkey = L"Control|Shift|O";
+    s.recordHotkey = L"Control|Shift|R";
+    CHECK_FALSE(HasField(ValidateSettings(s), Field::RecordHotkey));
+
+    // 仅大小写不同，语义相同 → 必须报重复
+    s.recordHotkey = L"control|shift|o";
+    const auto lowerDup = ValidateSettings(s);
+    CHECK(HasField(lowerDup, Field::RecordHotkey));
 }

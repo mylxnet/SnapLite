@@ -4,6 +4,7 @@
 #include <winhttp.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -18,7 +19,9 @@ constexpr const wchar_t* kUrlTemplates[] = {
     L"https://github.com/tesseract-ocr/tessdata_fast/raw/main/{lang}.traineddata",
 };
 
-constexpr uint64_t kMinTraineddataBytes = 1048576; // 1 MB
+constexpr uint64_t kMinTraineddataBytes = 1048576;        // 1 MB
+constexpr uint64_t kMaxTraineddataBytes = 64 * 1048576ULL; // 64 MB 上限，防止异常下载写满磁盘
+constexpr auto kDownloadTotalDeadline = std::chrono::minutes(10);
 
 bool IsSpace(wchar_t c)
 {
@@ -242,6 +245,13 @@ public:
                     total = 0; // 无 Content-Length（分块传输），进度显示不确定
                 }
 
+                if (total > kMaxTraineddataBytes)
+                {
+                    if (error)
+                        *error = L"语言包大小异常（超过 64 MB 上限）";
+                }
+                else
+                {
                 file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                                    FILE_ATTRIBUTE_NORMAL, nullptr);
                 if (file == INVALID_HANDLE_VALUE)
@@ -254,6 +264,7 @@ public:
                     report(0);
                     uint64_t downloaded = 0;
                     int lastPercent = -1;
+                    const auto deadline = std::chrono::steady_clock::now() + kDownloadTotalDeadline;
                     std::vector<uint8_t> buffer(64 * 1024); // 每次读取 64 KB
                     for (;;)
                     {
@@ -261,6 +272,12 @@ public:
                         {
                             if (error)
                                 *error = L"已取消";
+                            break;
+                        }
+                        if (std::chrono::steady_clock::now() > deadline)
+                        {
+                            if (error)
+                                *error = L"下载超时（总时长超过 10 分钟）";
                             break;
                         }
 
@@ -275,6 +292,12 @@ public:
                         if (read == 0)
                         {
                             ok = true;
+                            break;
+                        }
+                        if (downloaded + static_cast<uint64_t>(read) > kMaxTraineddataBytes)
+                        {
+                            if (error)
+                                *error = L"语言包大小异常（超过 64 MB 上限）";
                             break;
                         }
 
@@ -304,6 +327,7 @@ public:
                     }
                     if (ok)
                         report(100);
+                }
                 }
             }
         }
@@ -394,7 +418,7 @@ bool IsValidTraineddata(const std::wstring& path)
     if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
         return false;
     const uint64_t size = (static_cast<uint64_t>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
-    return size > kMinTraineddataBytes;
+    return size > kMinTraineddataBytes && size <= kMaxTraineddataBytes;
 }
 
 bool EnsureTessdata(const std::wstring& lang, ITessdataSource& src, std::stop_token st,

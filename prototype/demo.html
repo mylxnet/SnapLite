@@ -117,6 +117,7 @@ kbd{font-family:Consolas,monospace;font-size:12px;background:#fff;border:1px sol
     <button id="bSave" title="保存 (Ctrl+S)"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></button>
     <button id="bCancel" title="取消 (ESC)"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     <button id="bCopy" class="primary" title="复制到剪贴板 (Enter / Ctrl+C / 双击选区)"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
+    <button id="bRecord" title="录制区域"><svg viewBox="0 0 24 24"><path d="M3 8h12v8H3zM15 11l6-3v8l-6-3M8 12h3"/></svg></button>
   </div>
   <div class="sb" id="sb"></div>
 
@@ -396,6 +397,7 @@ tb.addEventListener('pointerdown',e=>e.stopPropagation());
 tb.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{commitText();tool=tool===b.dataset.t?null:b.dataset.t;showBars();render()});
 $('#bUndo').onclick=undo;$('#bOcr').onclick=()=>openPanel('ocr');$('#bQr').onclick=()=>openPanel('qr');
 $('#bSave').onclick=openSave;$('#bCancel').onclick=()=>endCapture();$('#bCopy').onclick=doCopy;
+$('#bRecord').onclick=()=>{if(!sel||mode!=='adjust')return;commitText();closePanel();endCapture('录制当前选区（演示：另存为 MP4 → 左上角录制控制条）')};
 function undo(){commitText();if(!annos.length)return;annos.pop();updateTb();render()}
 function updateTb(){tb.querySelectorAll('[data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===tool));$('#bUndo').disabled=!annos.length}
 let tbAbove=false;
@@ -541,7 +543,7 @@ function validate(){
 $('#setOk').onclick=()=>{S.hotkey=tmpHk;S.engine=$('#eng').value;S.lang=$('#lang').value.trim();S.api=$('#api').value.trim();S.hn=$('#hn').value;S.hv=$('#hv').value;S.auto=$('#auto').checked;
   $('#hkTip').textContent=hkText(S.hotkey);$('#mSet').style.display='none';toast('设置已保存，快捷键 '+hkText(S.hotkey)+' 已生效')};
 function openHelp(){
-  const r=[[hkText(S.hotkey),'开始截图'],['拖拽','框选截图区域'],['拖手柄 / 拖选区','调整大小 / 移动（加标注前）'],['工具栏','标注、马赛克、撤销、识别文字、二维码、保存、取消、复制'],
+  const r=[[hkText(S.hotkey),'开始截图'],['拖拽','框选截图区域'],['拖手柄 / 拖选区','调整大小 / 移动（加标注前）'],['工具栏','标注、马赛克、撤销、识别文字、二维码、保存、取消、复制、录制'],
     ['双击选区 / Enter','复制图片并退出'],['Ctrl+C','复制图片并退出'],['Ctrl+S','另存为'],['Ctrl+Z','撤销'],['ESC','关闭结果面板；再按一次退出截图']];
   $('#helpTb').innerHTML=r.map(([a,b])=>`<tr><td><kbd>${a}</kbd></td><td>${b}</td></tr>`).join('');$('#mHelp').style.display='flex';
 }

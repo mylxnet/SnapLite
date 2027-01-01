@@ -22,15 +22,19 @@ using snaplite::ui::ToolId;
 TEST_CASE("Toolbar：默认工具栏 15 项，顺序与置灰项")
 {
     const auto items = snaplite::ui::DefaultToolbar();
-    REQUIRE(items.size() == 15u);
+    REQUIRE(items.size() == snaplite::ui::kDefaultToolbarCount);
+    CHECK(snaplite::ui::kDefaultToolbarCount == 15u);
 
     static const ToolId order[] = {
         ToolId::Rect, ToolId::Ellipse, ToolId::Arrow, ToolId::Pen, ToolId::Text, ToolId::Mosaic,
         ToolId::Sep1, ToolId::Undo, ToolId::Sep2, ToolId::Ocr, ToolId::Qr, ToolId::Sep3,
         ToolId::Save, ToolId::Cancel, ToolId::Copy,
     };
-    for (size_t i = 0; i < 15u; ++i)
+    for (size_t i = 0; i < snaplite::ui::kDefaultToolbarCount; ++i)
         CHECK(items[i].id == order[i]);
+    // v1.0.7：默认工具栏不再包含录制入口
+    for (const auto& item : items)
+        CHECK(item.id != ToolId::Record);
 
     CHECK(items[6].separator);
     CHECK(items[8].separator);
@@ -43,6 +47,8 @@ TEST_CASE("Toolbar：默认工具栏 15 项，顺序与置灰项")
         CHECK(items[i].enabled == !greyed);
     }
     CHECK(std::wstring(items[12].tooltip) == L"保存 (Ctrl+S)");
+    CHECK(std::wstring(items[snaplite::ui::kDefaultToolbarCount - 1].tooltip) ==
+          L"复制到剪贴板 (Enter / Ctrl+C / 双击选区)");
 }
 
 TEST_CASE("Toolbar：尺寸公式与 DPI 缩放")
@@ -147,7 +153,7 @@ TEST_CASE("Toolbar：命中按钮、分隔线、空白与外部")
     CHECK(ToolbarHitTest(layout, items, m, Point{100, 500}) == -1);
     CHECK(ToolbarHitTest(layout, items, m, Point{99, 520}) == -1);
     CHECK(ToolbarHitTest(layout, items, m, Point{100, 541}) == -1);
-    CHECK(ToolbarHitTest(layout, items, m, Point{560, 520}) == -1);
+    CHECK(ToolbarHitTest(layout, items, m, Point{600, 520}) == -1);
 }
 
 // ============ Exporter（N2） ============
@@ -798,7 +804,7 @@ TEST_CASE("ToolbarView：悬停底色只出现在可用按钮上；阴影在工�
 
         // 「复制」图标是 #4B3FE3：按钮里能找到蓝色明显多于红色的像素
         int copyOffset = 4;
-        for (size_t i = 0; i + 1 < items.size(); ++i)
+        for (size_t i = 0; i < items.size() && items[i].id != ToolId::Copy; ++i)
             copyOffset += (items[i].separator ? 9 : 32) + 2;
         int blue = 0;
         for (int y = bar.y + 4; y < bar.y + 36; ++y)

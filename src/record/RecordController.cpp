@@ -5,6 +5,9 @@
 #include <chrono>
 #include <utility>
 
+#include "record/AudioCapture.h"
+#include "record/AudioLevel.h"
+#include "record/PointerHighlight.h"
 #include "record/FrameGrabber.h"
 #include "record/VideoEncoder.h"
 #include "util/Logger.h"
@@ -63,10 +66,24 @@ void RecordController::SetError(const std::wstring& text)
     cv_.notify_all();
 }
 
-bool RecordController::Start(const capture::Rect& region, int fps, int bitrateMbps,
-                             const std::wstring& path, std::wstring& err)
+bool RecordController::Start(const capture::Rect& region, const RecordOptions& options,
+                             bool pointerHighlight, std::wstring& err)
 {
-        err.clear();
+    err.clear();
+    const std::wstring targetErr = ValidateRecordTarget(options.dir, options.fileName);
+    if (!targetErr.empty())
+    {
+        err = targetErr;
+        log::WarnW(L"录制启动被拒绝：" + targetErr);
+        return false;
+    }
+    const std::wstring path = JoinRecordPath(options.dir, options.fileName);
+    const QualityInfo quality = QualityInfoFor(options.quality);
+    if (path.empty())
+    {
+        err = L"保存路径为空";
+        return false;
+    }
     {
         std::lock_guard<std::mutex> lk(mu_);
         if (state_ != State::Idle)
@@ -76,19 +93,31 @@ bool RecordController::Start(const capture::Rect& region, int fps, int bitrateMb
         }
         path_ = path;
         region_ = AlignEvenRect(region);
-        fps_ = fps > 0 ? fps : 30;
-        bitrateMbps_ = bitrateMbps;
+        fps_ = quality.fps;
+        bitrateMbps_ = quality.bitrateCapMbps;
+        audioKbps_ = quality.aacKbps;
+        audioMode_ = options.audio;
+        audioEnabled_ = options.audio != AudioMode::Off;
+        pointerHighlight_ = pointerHighlight;
         stopping_ = discard_ = grabberDone_ = openDone_ = openOk_ = false;
+        audioDone_ = !audioEnabled_;
+        audioOpenDone_ = false;
+        audioOpenOk_ = false;
         openError_.clear();
+        audioOpenError_.clear();
         error_.clear();
+        audioLevel_.store(0.0f);
         queue_.Clear();
+        audioQueue_.Clear();
         written_ = 0;
         dropped_ = 0;
+        audioChunks_ = 0;
+        audioDropped_ = 0;
         stopSource_ = std::stop_source{};
     }
 
-    // encoder 线程内完成 CoInitializeEx / MFStartup / Open，主线程只等「打开完成」，
-    // 不等待编码过程（PROJECT.md §2.1 线程边界）。
+    // encoder 线程内完成 CoInitializeEx / MFStartup / Open（含 AAC 流），
+    // 主线程只等「打开完成」，不等待编码过程（PROJECT.md §2.1 线程边界）。
     encoder_ = std::jthread([this](std::stop_token st) { EncodeLoop(st); });
     {
         std::unique_lock<std::mutex> lk(mu_);
@@ -118,11 +147,167 @@ bool RecordController::Start(const capture::Rect& region, int fps, int bitrateMb
         return false;
     }
 
+    // 声音开启：先启动采集线程并等设备打开完成，设备缺失 / 权限不足必须让用户立刻看到
+    if (audioEnabled_)
+    {
+        audio_ = std::jthread([this](std::stop_token st) { AudioLoop(st); });
+        {
+            std::unique_lock<std::mutex> lk(mu_);
+            cv_.wait_for(lk, std::chrono::seconds(10), [this] { return audioOpenDone_; });
+            if (!audioOpenDone_)
+                err = L"初始化音频采集超时，请检查声音设备后重试";
+            else if (!audioOpenOk_)
+                err = audioOpenError_.empty() ? L"打开音频采集失败" : audioOpenError_;
+            if (!err.empty())
+                error_ = err;
+        }
+        if (!err.empty())
+        {
+            stopSource_.request_stop();
+            cv_.notify_all();
+            if (audio_.joinable()) audio_.join();
+            if (encoder_.joinable()) encoder_.join();
+            SetState(State::Failed);
+            RemoveEmptyOutput(path_);
+            return false;
+        }
+    }
+
     grabber_ = std::jthread([this](std::stop_token st) { GrabLoop(st); });
     SetState(ApplyEvent(State::Idle, Event::StartOk));    // Recording
     log::InfoW(L"区域录制开始：" + std::to_wstring(region_.w) + L"x" +
-               std::to_wstring(region_.h) + L" @ " + std::to_wstring(fps_) + L" FPS");
+               std::to_wstring(region_.h) + L" @ " + std::to_wstring(fps_) + L" FPS，" +
+               L"画质 " + quality.label + L"（码率上限约 " + std::to_wstring(quality.bitrateCapMbps) +
+               L" Mbps），声音 " + AudioModeInfoFor(options.audio).label +
+               (audioEnabled_ ? L"（AAC " + std::to_wstring(quality.aacKbps) + L" kbps）" : L""));
     return true;
+}
+
+void RecordController::AudioLoop(std::stop_token st)
+{
+    std::stop_callback wake(st, [this] { cv_.notify_all(); });
+
+    AudioMode mode = AudioMode::Off;
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        mode = audioMode_;
+    }
+    AudioCapture capture;
+    std::wstring openErr;
+    const bool opened = capture.Open(mode, openErr);
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        audioOpenDone_ = true;
+        audioOpenOk_ = opened;
+        if (!opened)
+            audioOpenError_ = openErr.empty() ? L"打开音频采集失败" : openErr;
+    }
+    cv_.notify_all();
+    if (!opened)
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        audioDone_ = true;
+        cv_.notify_all();
+        return;
+    }
+
+    // 按「实际录制时间轴」（不含暂停）决定应写出的采样帧数：
+    // Windows 默认定时精度约 15.6 ms，若每醒一次只写固定 10 ms，音频会明显短于视频。
+    const auto period = std::chrono::milliseconds(10);
+    auto activeBase = Clock::now();
+    auto next = activeBase + period;
+    bool wasPaused = false;
+    Clock::time_point pauseStart{};
+    uint64_t emittedFrames = 0;
+    auto lastLevelAt = Clock::now();
+    std::vector<int16_t> pcm;
+    for (;;)
+    {
+        if (st.stop_requested())
+            break;
+        {
+            std::unique_lock<std::mutex> lk(mu_);
+            cv_.wait_until(lk, st, next, [this] { return stopping_ || state_ == State::Paused; });
+            if (stopping_ || st.stop_requested())
+                break;
+            if (state_ == State::Paused)
+            {
+                if (!wasPaused)
+                {
+                    wasPaused = true;
+                    pauseStart = Clock::now();
+                }
+                lk.unlock();
+                capture.Discard();               // 暂停期间丢弃设备旧数据，恢复后不录进暂停段
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                next = Clock::now() + period;
+                continue;
+            }
+            if (wasPaused)
+            {
+                // 恢复：把暂停时长从活动时间轴里剔除，音频时间戳随后连续不跳号
+                wasPaused = false;
+                activeBase += Clock::now() - pauseStart;
+                next = Clock::now() + period;
+            }
+        }
+        const auto now = Clock::now();
+        if (now < next)
+            continue;
+
+        const auto activeUs = std::chrono::duration_cast<std::chrono::microseconds>(now - activeBase).count();
+        const uint64_t targetFrames = activeUs > 0
+            ? static_cast<uint64_t>(activeUs) * static_cast<uint64_t>(kAudioSampleRate) / 1'000'000ULL
+            : 0;
+        if (targetFrames > emittedFrames)
+        {
+            // 单块最多 100 ms（4800 帧）；若发生卡顿剩余部分由后续轮次追上
+            uint64_t need = targetFrames - emittedFrames;
+            if (need > 4800)
+                need = 4800;
+            const int frames = static_cast<int>(need);
+            pcm.assign(static_cast<size_t>(frames) * kAudioChannels, 0);
+            std::wstring readErr;
+            if (!capture.Read(frames, pcm.data(), readErr))
+            {
+                SetError(readErr.empty() ? L"读取音频失败" : readErr);
+                RequestStop();
+                break;
+            }
+            // 约 10 FPS 更新原子电平，由 UI 线程轮询后刷新控制条，避免跨线程直接操作窗口
+            const auto nowLevel = Clock::now();
+            if (nowLevel - lastLevelAt >= std::chrono::milliseconds(100))
+            {
+                audioLevel_.store(ComputeRms(pcm.data(), frames));
+                lastLevelAt = nowLevel;
+            }
+            AudioChunk chunk;
+            chunk.pcm = pcm;
+            chunk.startFrame = emittedFrames;
+            emittedFrames += static_cast<uint64_t>(frames);
+            {
+                std::lock_guard<std::mutex> lk(mu_);
+                if (audioQueue_.Push(std::move(chunk)))
+                {
+                    ++audioDropped_;
+                    if (audioDropped_.load() % 20 == 0)
+                        log::WarnW(L"音频编码跟不上采集，累计丢弃 " +
+                                   std::to_wstring(audioDropped_.load()) + L" 块");
+                }
+            }
+            cv_.notify_all();
+        }
+        next += period;
+        if (next < Clock::now())
+            next = Clock::now() + period;
+    }
+
+    capture.Close();
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        audioDone_ = true;
+    }
+    cv_.notify_all();
 }
 
 void RecordController::GrabLoop(std::stop_token st)
@@ -151,7 +336,9 @@ void RecordController::GrabLoop(std::stop_token st)
             break;
         {
             std::unique_lock<std::mutex> lk(mu_);
-            cv_.wait_until(lk, st, next);
+            // GCC 10 的 condition_variable_any 没有「3 参数 + stop_token」的 wait_until 重载，
+            // 用带谓词的 4 参数版本：停止或暂停时立即唤醒，其余情况等到下一帧时间点
+            cv_.wait_until(lk, st, next, [this] { return stopping_ || state_ == State::Paused; });
             if (stopping_ || st.stop_requested())
                 break;
             if (state_ == State::Paused)
@@ -168,6 +355,17 @@ void RecordController::GrabLoop(std::stop_token st)
         capture::Image frame;
         if (grabber.Grab(frame))
         {
+            // 指针高亮：把屏幕坐标的光标位置换算成选区局部坐标后叠加到本帧（BGRA32 自上而下）
+            if (pointerHighlight_)
+            {
+                POINT pt{};
+                GetCursorPos(&pt);
+                const int localX = pt.x - region_.x;
+                const int localY = pt.y - region_.y;
+                if (localX >= 0 && localX < frame.width && localY >= 0 && localY < frame.height)
+                    DrawPointerRing(frame.pixels.data(), frame.width, frame.height, frame.width * 4,
+                                    localX, localY, /*radius=*/16, /*alpha=*/0.5f);
+            }
             std::lock_guard<std::mutex> lk(mu_);
             if (queue_.Push(std::move(frame)))
             {
@@ -205,6 +403,8 @@ void RecordController::EncodeLoop(std::stop_token st)
     cfg.fps = fps_;
     cfg.bitrateMbps = bitrateMbps_;
     cfg.outputPath = path_;
+    cfg.audioEnabled = audioEnabled_;
+    cfg.audioBitrateKbps = audioKbps_;
 
     EncoderError openErr;
     if (!encoder.Open(cfg, openErr))
@@ -230,34 +430,62 @@ void RecordController::EncodeLoop(std::stop_token st)
     for (;;)
     {
         capture::Image frame;
+        AudioChunk chunk;
+        bool hasFrame = false;
+        bool hasChunk = false;
         {
             std::unique_lock<std::mutex> lk(mu_);
             cv_.wait(lk, [this, &st] {
-                return !queue_.Empty() || grabberDone_ || st.stop_requested();
+                return !queue_.Empty() || !audioQueue_.Empty() ||
+                       (grabberDone_ && audioDone_) || st.stop_requested();
             });
             if (st.stop_requested())
             {
                 emergency = true;
                 break;
             }
-            if (queue_.Empty())
+            if (queue_.Empty() && audioQueue_.Empty())
             {
-                // 严格关闭顺序：grabber 先退出 → 队列排空 → Finalize
-                if (grabberDone_ && stopping_)
+                // 严格关闭顺序：抓帧 / 采音都退出 → 队列排空 → Finalize
+                if (grabberDone_ && audioDone_)
                     break;
                 continue;
             }
-            queue_.Pop(frame);
+            if (!audioQueue_.Empty())
+            {
+                audioQueue_.Pop(chunk);
+                hasChunk = true;
+            }
+            if (!queue_.Empty())
+            {
+                queue_.Pop(frame);
+                hasFrame = true;
+            }
         }
 
-        EncoderError writeErr;
-        if (!encoder.WriteFrame(frame, written_.load(), writeErr))
+        if (hasChunk)
         {
-            SetError(writeErr.message.empty() ? L"写入视频帧失败" : writeErr.message);
-            fatal = true;
-            break;
+            const uint32_t frames = static_cast<uint32_t>(chunk.pcm.size() / kAudioChannels);
+            EncoderError audioErr;
+            if (!encoder.WriteAudio(chunk.pcm.data(), frames, chunk.startFrame, audioErr))
+            {
+                SetError(audioErr.message.empty() ? L"写入音频数据失败" : audioErr.message);
+                fatal = true;
+                break;
+            }
+            ++audioChunks_;
         }
-        ++written_;
+        if (hasFrame)
+        {
+            EncoderError writeErr;
+            if (!encoder.WriteFrame(frame, written_.load(), writeErr))
+            {
+                SetError(writeErr.message.empty() ? L"写入视频帧失败" : writeErr.message);
+                fatal = true;
+                break;
+            }
+            ++written_;
+        }
     }
 
     bool discardFlag = false;
@@ -350,6 +578,8 @@ void RecordController::Shutdown()
     cv_.notify_all();
     if (grabber_.joinable())
         grabber_.join();
+    if (audio_.joinable())
+        audio_.join();
     if (encoder_.joinable())
         encoder_.join();
     {
@@ -392,5 +622,7 @@ bool RecordController::WasDiscarded() const
 
 uint64_t RecordController::WrittenFrames() const { return written_.load(); }
 uint64_t RecordController::DroppedFrames() const { return dropped_.load(); }
+uint64_t RecordController::WrittenAudioChunks() const { return audioChunks_.load(); }
+uint64_t RecordController::DroppedAudioChunks() const { return audioDropped_.load(); }
 
 } // namespace snaplite::record

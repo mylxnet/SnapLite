@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<title>SnapLite v1.0.3 · 区域录制交互 Demo</title>
+<title>SnapLite v1.0.4 · 录制设置与声音交互 Demo（规划）</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;background:#e7e9ee;color:#1f2329;font-size:13px}
@@ -15,12 +15,15 @@ button.btn{border:1px solid #c9cdd4;background:#fff;color:#30343b;border-radius:
 button.btn:hover{background:#f0f1f4}
 button.btn.primary{background:#4B3FE3;border-color:#4B3FE3;color:#fff}
 button.btn.primary:hover{background:#3d33c4}
+button.btn.small{padding:5px 8px;font-size:11px;flex:0 0 auto}
 select{font-size:12px;padding:4px 6px;border:1px solid #c9cdd4;border-radius:4px;background:#fff;color:#30343b}
 .main{display:flex;gap:14px;padding:0 16px 16px;align-items:flex-start}
 .stage-col{flex:0 0 960px}
 #stage{position:relative;width:960px;height:520px;overflow:hidden;border-radius:6px 6px 0 0;background:#16314f;user-select:none}
 #stage canvas{position:absolute;left:0;top:0}
 #ov{position:absolute;left:0;top:0;width:960px;height:520px;display:none;cursor:crosshair;z-index:4}
+#ov.toolbar{cursor:default}
+#ov.recording{pointer-events:none;cursor:default;z-index:5}
 #ovc{position:absolute;left:0;top:0}
 .hint{position:absolute;left:50%;top:12px;transform:translateX(-50%);background:rgba(31,35,41,.86);color:#fff;padding:6px 14px;border-radius:4px;font-size:12px;white-space:nowrap;z-index:6;pointer-events:none}
 .taskbar{height:40px;background:#1b1f27;border-radius:0 0 6px 6px;display:flex;align-items:center;justify-content:space-between;padding:0 12px;color:#cfd3da;position:relative}
@@ -35,45 +38,54 @@ select{font-size:12px;padding:4px 6px;border:1px solid #c9cdd4;border-radius:4px
 .menu div:hover{background:#f0f1f4}
 .menu div.accent{color:#4B3FE3;font-weight:600}
 .menu hr{border:0;border-top:1px solid #e6e8eb;margin:4px 0}
-/* 选区工具栏 */
-.tb{position:absolute;display:none;background:#fff;border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,.28);padding:4px;gap:4px;align-items:center;z-index:7}
-.tb button{height:32px;border:0;background:transparent;border-radius:4px;display:flex;align-items:center;gap:6px;cursor:pointer;color:#30343b;padding:0 10px;font-size:12px}
-.tb button:hover{background:#f0f1f4}
-.tb button.primary{background:#4B3FE3;color:#fff}
-.tb button.primary:hover{background:#3d33c4}
-.tb .sep{width:1px;height:20px;background:#e3e5e9;margin:0 2px}
-.tb svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-/* 录制控制条 */
-.ctl{position:absolute;display:none;background:#20242c;color:#fff;border-radius:8px;box-shadow:0 8px 28px rgba(0,0,0,.42);padding:8px 10px;z-index:20;align-items:center;gap:10px;min-width:340px}
-.ctl .grab{cursor:move;color:#8f97a5;font-size:14px;padding:0 2px}
-.dot{width:10px;height:10px;border-radius:50%;background:#f04438;animation:pulse 1.2s infinite}
-.dot.paused{background:#fdb022;animation:none}
+/* 录制中：只保留选区边框与左上角录制控制条，选区内透明透出实时桌面 */
+.recbar{position:absolute;display:none;align-items:center;gap:6px;background:#f04438;color:#fff;padding:5px 8px 5px 10px;border-radius:6px;font-size:12px;font-weight:600;z-index:30;box-shadow:0 4px 14px rgba(0,0,0,.28);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden}
+.recbar .rdot{width:8px;height:8px;border-radius:50%;background:#fff;animation:pulse 1.2s infinite;flex:0 0 8px}
+.recbar .rtimer{font-family:Consolas,monospace;font-size:12px;min-width:58px}
+.recbar .rsep{width:1px;height:16px;background:rgba(255,255,255,.35);margin:0 2px}
+.recbar button{height:24px;border:1px solid rgba(255,255,255,.45);background:rgba(255,255,255,.16);color:#fff;border-radius:4px;padding:0 8px;font-size:11px;font-weight:600;cursor:pointer}
+.recbar button:hover{background:rgba(255,255,255,.3)}
+.recbar button.stop{background:#fff;border-color:#fff;color:#c62828}
+.recbar button.stop:hover{background:#ffe9e6}
+.recbar.armbar .rdot{animation:none}
+.recbar.paused{background:#b26a00}
+.recbar.paused .rdot{animation:none}
+.recbar.finalizing button{display:none}
+.recbar .prog{position:absolute;left:0;bottom:0;height:3px;background:#fff;width:0%}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
-.ctl .timer{font-family:Consolas,monospace;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;min-width:66px}
-.ctl button{height:30px;border:1px solid #3b414d;background:#2b303a;color:#e6e9ef;border-radius:5px;padding:0 10px;font-size:12px;cursor:pointer;display:flex;align-items:center;gap:5px}
-.ctl button:hover{background:#39404c}
-.ctl button.stop{background:#4B3FE3;border-color:#4B3FE3;color:#fff}
-.ctl button.stop:hover{background:#5a50ee}
-.ctl button.discard:hover{background:#5a2a2a;border-color:#a33}
-.ctl .excl{font-size:10px;color:#9aa3b2;border:1px solid #3b414d;border-radius:3px;padding:2px 5px;white-space:nowrap}
-.ctl .prog{position:absolute;left:0;bottom:0;height:3px;background:#4B3FE3;width:0%;border-radius:0 0 8px 8px}
-/* 保存对话框 */
-.mask{position:absolute;inset:0;background:rgba(0,0,0,.32);display:none;z-index:25}
-.dlg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:430px;background:#fff;border-radius:8px;box-shadow:0 14px 44px rgba(0,0,0,.35);color:#1f2329;z-index:26;display:none;overflow:hidden}
-.dlg .hd{padding:12px 16px;border-bottom:1px solid #eceef1;font-weight:600;display:flex;justify-content:space-between}
-.dlg .bd{padding:14px 16px}
-.dlg .row{display:flex;gap:8px;align-items:center;margin-bottom:12px}
-.dlg label{width:66px;color:#5b6270;flex:0 0 66px}
-.dlg input,.dlg select{flex:1;border:1px solid #c9cdd4;border-radius:4px;padding:6px 8px;font:12px "Segoe UI","Microsoft YaHei UI",sans-serif;color:#1f2329}
-.dlg .note{background:#f6f7f9;border-radius:4px;padding:8px 10px;color:#5b6270;font-size:11px;line-height:1.6}
-.dlg .ft{padding:10px 16px;border-top:1px solid #eceef1;display:flex;justify-content:flex-end;gap:8px;background:#fafbfc}
+/* 录制设置对话框 */
+.mask{position:absolute;inset:0;background:rgba(0,0,0,.3);display:none;z-index:25}
+.dlg{position:absolute;left:0;top:0;width:560px;background:#fff;border-radius:8px;box-shadow:0 14px 44px rgba(0,0,0,.35);color:#1f2329;z-index:26;display:none;overflow:hidden}
+.dlg .hd{padding:10px 16px;border-bottom:1px solid #eceef1;font-weight:600;display:flex;justify-content:space-between;align-items:center}
+.dlg .hd .sub{color:#8a909d;font-size:11px;font-weight:400}
+.dlg .bd{padding:12px 16px 4px}
+.dlg .row{display:flex;gap:8px;align-items:center;margin-bottom:9px}
+.dlg label{width:66px;color:#5b6270;flex:0 0 66px;font-size:12px}
+.dlg input[type=text],.dlg input:not([type]){flex:1;border:1px solid #c9cdd4;border-radius:4px;padding:6px 8px;font:12px "Segoe UI","Microsoft YaHei UI",sans-serif;color:#1f2329;min-width:0}
+.dlg input:focus{outline:2px solid rgba(75,63,227,.2);border-color:#4B3FE3}
+.dlg .ro{flex:1;background:#f6f7f9;border:1px solid #e3e5e9;border-radius:4px;padding:6px 8px;color:#30343b;font-size:12px}
+.dlg select{flex:1;border:1px solid #c9cdd4;border-radius:4px;padding:6px 8px;font:12px "Segoe UI","Microsoft YaHei UI",sans-serif;color:#1f2329;background:#fff;min-width:0}
+.dlg select:focus{outline:2px solid rgba(75,63,227,.2);border-color:#4B3FE3}
+.dlg select:disabled{background:#f6f7f9;color:#8a909d;border-color:#e3e5e9}
+.dlg .note{background:#f6f7f9;border-radius:4px;padding:7px 10px;color:#5b6270;font-size:11px;line-height:1.55;margin:2px 0 10px}
+.dlg .ft{padding:9px 16px;border-top:1px solid #eceef1;display:flex;justify-content:flex-end;gap:8px;background:#fafbfc}
+.detail{font-size:11px;color:#5b6270;line-height:1.5;margin:-3px 0 8px 74px}
+.audio-line{display:flex;align-items:center;gap:8px;flex:1;font-size:12px;color:#30343b;min-width:0}
+.switch{position:relative;display:inline-block;width:34px;height:18px;flex:0 0 34px}
+.switch input{display:none}
+.slider{position:absolute;inset:0;background:#c9cdd4;border-radius:10px;transition:.15s;cursor:pointer}
+.slider:before{content:"";position:absolute;width:14px;height:14px;left:2px;top:2px;background:#fff;border-radius:50%;transition:.15s}
+.switch input:checked + .slider{background:#4B3FE3}
+.switch input:checked + .slider:before{transform:translateX(16px)}
+.warn{background:#fff7e6;border:1px solid #f5c26b;color:#8a5a00;border-radius:4px;padding:6px 9px;font-size:11px;line-height:1.5;margin-bottom:8px;display:none}
+.err{background:#fdecec;border:1px solid #f1a7a7;color:#b42318;border-radius:4px;padding:6px 9px;font-size:11px;line-height:1.5;margin-bottom:8px;display:none}
 /* 结果面板 */
 .res{position:absolute;right:16px;top:16px;width:330px;background:#fff;border-radius:8px;box-shadow:0 10px 32px rgba(0,0,0,.36);color:#1f2329;z-index:28;display:none;overflow:hidden}
 .res .hd{background:#f6f7f9;border-bottom:1px solid #eceef1;padding:10px 12px;font-weight:600;display:flex;justify-content:space-between;align-items:center}
 .res .x{border:0;background:transparent;font-size:17px;color:#5b6270;cursor:pointer}
 .res .bd{padding:12px}
 .res canvas{width:100%;height:170px;background:#101720;border-radius:5px;display:block}
-.res .meta{margin-top:10px;font-size:12px;line-height:1.8;color:#30343b}
+.res .meta{margin-top:10px;font-size:12px;line-height:1.75;color:#30343b}
 .res .meta b{color:#1f2329;font-weight:600}
 .res .ft{display:flex;gap:8px;margin-top:10px}
 .balloon{position:absolute;right:14px;bottom:50px;background:#fff;border-radius:6px;box-shadow:0 6px 20px rgba(0,0,0,.3);padding:10px 14px;max-width:300px;z-index:35;display:none;font-size:12px}
@@ -81,24 +93,25 @@ select{font-size:12px;padding:4px 6px;border:1px solid #c9cdd4;border-radius:4px
 /* 右侧信息栏 */
 .side{width:300px;background:#fff;border-radius:6px;padding:12px 14px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
 .side h2{font-size:13px;margin:0 0 10px;font-weight:600}
-.kv{display:flex;justify-content:space-between;border-bottom:1px solid #f0f1f4;padding:5px 0;font-size:12px}
-.kv span:first-child{color:#5b6270}
-.kv b{font-weight:600;font-variant-numeric:tabular-nums}
+.kv{display:flex;justify-content:space-between;border-bottom:1px solid #f0f1f4;padding:5px 0;font-size:12px;gap:8px}
+.kv span:first-child{color:#5b6270;flex:0 0 auto}
+.kv b{font-weight:600;font-variant-numeric:tabular-nums;text-align:right}
 .side h3{font-size:12px;margin:14px 0 6px;color:#5b6270;font-weight:600}
-#log{height:270px;overflow:auto;background:#f7f8fa;border:1px solid #eceef1;border-radius:5px;padding:8px;font:11px/1.7 Consolas,"Microsoft YaHei UI",monospace;color:#3c4350}
-#log div{margin-bottom:2px}
+#log{height:230px;overflow-y:auto;overflow-x:hidden;background:#f7f8fa;border:1px solid #eceef1;border-radius:5px;padding:8px;font:11px/1.7 Consolas,"Microsoft YaHei UI",monospace;color:#3c4350}
+#log div{margin-bottom:2px;white-space:pre-wrap;word-break:break-all}
 #log .hi{color:#4B3FE3}
 #log .er{color:#c62828}
+#log .wr{color:#a06400}
 .sign{margin-top:10px;color:#8a909d;font-size:11px;text-align:right}
 </style>
 </head>
 <body>
 <div class="top">
-  <h1>SnapLite 区域录制 · 交互 Demo</h1>
-  <span class="badge">v1.0.3</span>
-  <span class="tip">热键 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> 开始 / 停止 · 框选后 <kbd>Enter</kbd> 确认 · <kbd>Esc</kbd> 取消</span>
+  <h1>SnapLite 录制设置与声音 · 交互 Demo</h1>
+  <span class="badge">v1.0.4 规划</span>
+  <span class="tip">点击录制 → 录制设置 → 确定 → 选择 / 调整区域 → 左上角「开始录制」</span>
   <button class="btn primary" id="btnStart">录制区域</button>
-  <label class="tip">帧率 <select id="fps"><option>15</option><option>24</option><option value="30" selected>30（默认）</option><option>60</option></select></label>
+  <button class="btn" id="btnToolbar" title="模拟在截图工具栏点「录制」：保留已有选区与绘制图形">截图选区→录制（带绘制）</button>
 </div>
 
 <div class="main">
@@ -107,35 +120,44 @@ select{font-size:12px;padding:4px 6px;border:1px solid #c9cdd4;border-radius:4px
     <canvas id="desk" width="960" height="520"></canvas>
     <div id="ov">
       <canvas id="ovc" width="960" height="520"></canvas>
-      <div class="hint" id="hint">拖动划定录制区域，Enter / 双击开始录制，ESC 取消</div>
-      <div class="tb" id="selbar">
-        <button class="primary" id="btnRecGo"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg>开始录制</button>
-        <div class="sep"></div>
-        <button id="btnRecCancel"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>取消</button>
-      </div>
+      <div class="hint" id="hint">点击「录制区域」开始</div>
     </div>
 
-    <div class="ctl" id="ctl">
-      <span class="grab" title="拖动控制条">⋮⋮</span>
-      <span class="dot" id="dot"></span>
-      <span class="timer" id="timer">00:00:00</span>
+    <div class="recbar armbar" id="armbar">
+      <span class="rdot"></span>
+      <span>待录制</span>
+      <span class="rsep"></span>
+      <button class="stop" id="btnArmStart">开始录制</button>
+      <button id="btnArmCancel">取消</button>
+    </div>
+    <div class="recbar" id="recbar">
+      <span class="rdot" id="dot"></span>
+      <span id="recStateText">正在录制</span>
+      <span class="rtimer" id="timer">00:00:00</span>
+      <span class="rsep"></span>
       <button id="btnPause">暂停</button>
       <button class="stop" id="btnStop">停止并生成</button>
-      <button class="discard" id="btnDiscard">放弃</button>
-      <span class="excl">WDA_EXCLUDEFROMCAPTURE · 不入画</span>
+      <button id="btnDiscard">放弃</button>
       <div class="prog" id="prog"></div>
     </div>
 
     <div class="mask" id="mask"></div>
     <div class="dlg" id="dlg">
-      <div class="hd"><span>另存为</span><span style="color:#8a909d;font-size:11px">录制开始前确定输出路径</span></div>
+      <div class="hd"><span>录制设置</span><span class="sub">确定后选择 / 调整录制区域</span></div>
       <div class="bd">
-        <div class="row"><label>文件名</label><input id="fname" value="SnapLite_20261228_193631.mp4"></div>
-        <div class="row"><label>保存位置</label><input value="系统「视频」文件夹（每次打开清空上次路径）" readonly></div>
-        <div class="row"><label>文件类型</label><select><option>MP4 视频（H.264）(*.mp4)</option></select></div>
-        <div class="note">选区确认后遮罩已销毁；控制条带 WDA_EXCLUDEFROMCAPTURE，均不会进入视频画面。按约定不记忆上次保存目录。</div>
+        <div class="row"><label>保存位置</label><input id="outDir" value="C:\Users\Administrator\Videos"><button class="btn small" id="btnBrowse">浏览...</button></div>
+        <div class="row"><label>文件名</label><input id="fname"></div>
+        <div class="row"><label>文件格式</label><div class="ro">MP4 视频（H.264 + AAC，高压缩）</div></div>
+        <div class="row"><label>画质档位</label><select id="qSel"><option value="min">最小文件（24 FPS · 上限约 2 Mbps · AAC 96 kbps）</option><option value="balanced">均衡（30 FPS · 上限约 4 Mbps · AAC 128 kbps）</option><option value="hd">高清（30 FPS · 上限约 8 Mbps · AAC 160 kbps）</option></select></div>
+        <div class="detail" id="qDesc"></div>
+        <div class="row"><label>声音</label><div class="audio-line"><label class="switch"><input type="checkbox" id="audioOn"><span class="slider"></span></label><span id="audioState">不录制声音</span></div></div>
+        <div class="row"><label>声音来源</label><select id="aSel" disabled><option value="system">系统声音（默认播放设备回环）</option><option value="mic">麦克风（默认录音设备）</option><option value="both">两者混合（系统声音 + 麦克风）</option></select></div>
+        <div class="detail" id="aDesc"></div>
+        <div class="warn" id="annWarn">提示：当前选区包含绘制图形，录制模式下绘制图形无效，不会录入视频。</div>
+        <div class="err" id="dlgErr"></div>
+        <div class="note">点「确定」后进入待录制：可拖动选区或拖 8 个手柄调整，左上角出现「待录制｜开始录制｜取消」；点击「开始录制」才真正开始。保存位置每次重新填写，不记忆上次选择。</div>
       </div>
-      <div class="ft"><button class="btn" id="btnSaveCancel">取消</button><button class="btn primary" id="btnSaveOk">保存并开始录制</button></div>
+      <div class="ft"><button class="btn" id="btnSaveCancel">取消</button><button class="btn primary" id="btnSaveOk">确定</button></div>
     </div>
 
     <div class="res" id="res">
@@ -153,7 +175,7 @@ select{font-size:12px;padding:4px 6px;border:1px solid #c9cdd4;border-radius:4px
     <div class="balloon" id="balloon"></div>
   </div>
   <div class="taskbar">
-    <div class="start">⊞ &nbsp;SnapLite 区域录制 Demo（模拟 Windows 桌面）</div>
+    <div class="start">⊞ &nbsp;SnapLite 录制设置与声音 Demo（模拟 Windows 桌面）</div>
     <div class="tray">
       <span class="ico rec" id="trayIco" title="SnapLite 托盘图标 · 右键打开菜单">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 15l5-5 4 4 3-3 6 5"/><circle cx="8.5" cy="9" r="1.3" fill="#fff" stroke="none"/></svg>
@@ -175,16 +197,18 @@ select{font-size:12px;padding:4px 6px;border:1px solid #c9cdd4;border-radius:4px
 
 <aside class="side">
   <h2>状态与运行参数</h2>
-  <div class="kv"><span>当前状态</span><b id="sState">Idle</b></div>
+  <div class="kv"><span>当前状态</span><b id="sState">idle</b></div>
   <div class="kv"><span>原始选区</span><b id="sSel">—</b></div>
   <div class="kv"><span>偶数对齐后</span><b id="sAlign">—</b></div>
-  <div class="kv"><span>目标帧率</span><b id="sFps">30 FPS</b></div>
+  <div class="kv"><span>画质档位</span><b id="sQuality">最小文件</b></div>
+  <div class="kv"><span>目标帧率</span><b id="sFps">24 FPS</b></div>
+  <div class="kv"><span>声音设置</span><b id="sAudio">关闭</b></div>
   <div class="kv"><span>队列容量 / 丢帧</span><b id="sQueue">3 / 0</b></div>
   <div class="kv"><span>已写入帧</span><b id="sFrames">0</b></div>
   <div class="kv"><span>已录制时长</span><b id="sDur">00:00:00</b></div>
   <h3>实时日志</h3>
   <div id="log"></div>
-  <div class="sign">by Mr lin · SnapLite v1.0.3</div>
+  <div class="sign">by Mr lin · SnapLite v1.0.4（规划）</div>
 </aside>
 </div>
 
@@ -193,49 +217,66 @@ select{font-size:12px;padding:4px 6px;border:1px solid #c9cdd4;border-radius:4px
   const W=960,H=520;
   const desk=document.getElementById('desk'),dc=desk.getContext('2d');
   const ov=document.getElementById('ov'),ovc=document.getElementById('ovc'),oc=ovc.getContext('2d');
-  const selbar=document.getElementById('selbar'),ctl=document.getElementById('ctl');
+  const recbar=document.getElementById('recbar'),armbar=document.getElementById('armbar');
   const hint=document.getElementById('hint'),mask=document.getElementById('mask'),dlg=document.getElementById('dlg');
   const res=document.getElementById('res'),replay=document.getElementById('replay'),rc=replay.getContext('2d');
   const balloon=document.getElementById('balloon'),menu=document.getElementById('menu');
   const $=id=>document.getElementById(id);
 
-  let state='idle';   // idle | selecting | confirm | save | recording | paused | finalizing | done
-  let sel={x:0,y:0,w:0,h:0};
-  let drag=null;      // {mode:'new'|'move'|'nw'|'n'|'ne'|'e'|'se'|'s'|'sw'|'w', sx,sy, orig}
-  let recElapsed=0, recStart=0, lastTick=0, logicalFrames=0, dropped=0;
-  let replayFrames=[], lastCapture=0, replayTimer=null, replayIdx=0;
-  let ctlX=0, ctlY=0, ctlDrag=null;
-  let lastPath='';
+  // 画质档位对应的 H.264 高压缩参数（Demo 展示值；实际实现由 Media Foundation 编码器设置）
+  const QUALITY={
+    min:{name:'最小文件', fps:24, cap:2, aac:96, desc:'最小文件：H.264 高压缩 VBR · 24 FPS · 码率上限约 2 Mbps · AAC 96 kbps（推荐）'},
+    balanced:{name:'均衡', fps:30, cap:4, aac:128, desc:'均衡：H.264 VBR · 30 FPS · 码率上限约 4 Mbps · AAC 128 kbps'},
+    hd:{name:'高清', fps:30, cap:8, aac:160, desc:'高清：H.264 VBR · 30 FPS · 码率上限约 8 Mbps · AAC 160 kbps'}
+  };
+  const AUDIO_LABEL={off:'关闭',system:'系统声音',mic:'麦克风',both:'系统声音 + 麦克风'};
+  const AUDIO_DESC={
+    off:'不录制声音（生成静音 MP4）',
+    system:'系统声音：WASAPI 回环录制默认播放设备的声音',
+    mic:'麦克风：WASAPI 录制默认麦克风设备',
+    both:'两者混合：系统声音 + 麦克风混音后写入 AAC（注意避免扬声器回声）'
+  };
+  const DIRS=['C:\\Users\\Administrator\\Videos','C:\\Users\\Administrator\\Desktop','D:\\录屏'];
 
-  const FPS=()=>parseInt($('fps').value,10);
+  let state='idle';   // idle | settings | selecting | armed | recording | paused | finalizing | done
+  let sel={x:0,y:0,w:0,h:0};
+  let drag=null;
+  let recElapsed=0,lastTick=0,logicalFrames=0,dropped=0,captureFps=10;
+  let replayFrames=[],lastCapture=0,replayTimer=null,replayIdx=0;
+  let lastPath='';
+  let quality='min';
+  let audioOn=false,audioSource='system';
+  let dialogOrigin='hotkey';   // hotkey（热键/托盘）| toolbar（截图工具栏带选区）
+  let hasAnnotations=false,showAnnotations=false,ignoredAnnotations=false;
+  let toolbarSel=null,dirIdx=0;
+
+  const Q=()=>QUALITY[quality];
+  const FPS=()=>Q().fps;
   const align=v=>Math.max(2, v & ~1);
   const pad=n=>String(n).padStart(2,'0');
   function fmt(ms){const s=Math.floor(ms/1000);return pad(Math.floor(s/3600))+':'+pad(Math.floor(s%3600/60))+':'+pad(s%60);}
   function nowST(){const t=new Date();return pad(t.getHours())+':'+pad(t.getMinutes())+':'+pad(t.getSeconds());}
   function log(msg,cls){const d=document.createElement('div');d.className=cls||'';d.textContent='['+nowST()+'] '+msg;$('log').appendChild(d);$('log').scrollTop=$('log').scrollHeight;}
-  function setState(s){state=s;$('sState').textContent=s;log('状态 → '+s, s==='recording'?'hi':'');}
-  function showBalloon(title,text){balloon.innerHTML='<b>'+title+'</b>'+text;balloon.style.display='block';clearTimeout(showBalloon.t);showBalloon.t=setTimeout(()=>balloon.style.display='none',3200);}
+  function setState(s){state=s;$('sState').textContent=s;log('状态 → '+s,s==='recording'?'hi':'');}
+  function showBalloon(title,text){balloon.innerHTML='<b>'+title+'</b>'+text;balloon.style.display='block';clearTimeout(showBalloon.t);showBalloon.t=setTimeout(()=>balloon.style.display='none',3400);}
 
-  // ---- 模拟 Windows 桌面（唯一的画面来源；录制只从这块 canvas 取样，因此选区遮罩与控制条物理上不可能入画）----
+  // ---- 模拟 Windows 桌面（唯一画面来源；录制只从该 canvas 取样，遮罩与控制条物理上不可能入画）----
   function drawDesk(t){
     const g=dc,sec=t/1000;
     const gr=g.createLinearGradient(0,0,W,H);gr.addColorStop(0,'#16314f');gr.addColorStop(1,'#24486f');
     g.fillStyle=gr;g.fillRect(0,0,W,H);
-    // 壁纸上的移动光点，保证任意选区都有可见动态
-    const bx=60+(sec*95)%840, by=250+Math.sin(sec*1.6)*48;
+    const bx=60+(sec*95)%840,by=250+Math.sin(sec*1.6)*48;
     g.beginPath();g.arc(bx,by,9,0,7);g.fillStyle='rgba(120,200,255,.55)';g.fill();
 
-    // 窗口 1：记事本
     win(g,58,52,300,216,'记事本 — 会议记录.txt');
     g.fillStyle='#fff';g.fillRect(64,82,288,180);
     g.font='12px Consolas,"Microsoft YaHei UI",monospace';g.fillStyle='#2b303a';
-    const lines=['SnapLite v1.0.3 区域录制功能','1. 沿用现有遮罩与选区交互','2. Media Foundation Sink Writer','3. 输出 H.264 / MP4','4. 抓帧与编码解耦，有界队列'];
+    const lines=['SnapLite 录制设置与声音（v1.0.4 规划）','1. 设置对话框：保存位置/画质/声音','2. H.264 高压缩 + AAC','3. 待录制可移动 / 缩放区域','4. 点击左上角「开始录制」才开录'];
     lines.forEach((s,i)=>g.fillText(s,76,108+i*24));
     const typed='当前输入：'+'录制中 '.repeat(Math.floor(sec*2)%5+1);
     g.fillText(typed,76,236);
     if(Math.floor(sec*2)%2===0){g.fillStyle='#4B3FE3';g.fillRect(76+g.measureText(typed).width+2,225,1.5,14);}
 
-    // 窗口 2：动态柱状图
     win(g,392,74,330,214,'性能监视器');
     g.fillStyle='#fff';g.fillRect(398,104,318,178);
     g.strokeStyle='#eceef1';g.lineWidth=1;
@@ -246,9 +287,8 @@ select{font-size:12px;padding:4px 6px;border:1px solid #c9cdd4;border-radius:4px
       g.fillRect(420+i*22,262-h,14,h);
     }
     g.fillStyle='#5b6270';g.font='11px "Microsoft YaHei UI",sans-serif';
-    g.fillText('抓取 30 FPS  ·  编码 H.264  ·  队列 3 帧',414,123);
+    g.fillText('抓取 '+FPS()+' FPS · 编码 H.264 · 队列 3 帧',414,123);
 
-    // 窗口 3：时钟与进度条
     win(g,154,306,268,148,'录制状态监视');
     g.fillStyle='#fff';g.fillRect(160,336,256,112);
     g.fillStyle='#1f2329';g.font='bold 34px Consolas,monospace';
@@ -256,7 +296,7 @@ select{font-size:12px;padding:4px 6px;border:1px solid #c9cdd4;border-radius:4px
     g.fillStyle='#eceef1';g.fillRect(180,398,216,10);
     g.fillStyle='#4B3FE3';g.fillRect(180,398,216*(0.15+(sec*0.12)%0.85),10);
     g.fillStyle='#5b6270';g.font='11px "Microsoft YaHei UI",sans-serif';
-    g.fillText('实时画面采样',180,428);
+    g.fillText('实时画面采样 · 声音：'+(audioOn?AUDIO_LABEL[audioSource]:'关闭'),180,428);
   }
   function win(g,x,y,w,h,title){
     g.fillStyle='#fff';g.fillRect(x,y,w,h);
@@ -284,22 +324,45 @@ select{font-size:12px;padding:4px 6px;border:1px solid #c9cdd4;border-radius:4px
       oc.fillStyle='#fff';oc.fillText(label,sel.x+7,Math.max(0,sel.y-24)+14);
       $('sSel').textContent=sel.w+' × '+sel.h;
       $('sAlign').textContent=align(sel.w)+' × '+align(sel.h);
+      if(showAnnotations&&(state==='toolbar'||state==='settings')){
+        // 模拟截图工具栏里已有的绘制图形（录制模式下无效，不会入画）
+        oc.strokeStyle='#ff4d4f';oc.lineWidth=3;
+        oc.strokeRect(sel.x+Math.min(40,sel.w*0.2),sel.y+Math.min(36,sel.h*0.2),Math.min(110,sel.w*0.45),Math.min(64,sel.h*0.35));
+        oc.beginPath();oc.moveTo(sel.x+sel.w-90,sel.y+sel.h-30);oc.lineTo(sel.x+sel.w-34,sel.y+sel.h-68);
+        oc.lineTo(sel.x+sel.w-58,sel.y+sel.h-62);oc.moveTo(sel.x+sel.w-34,sel.y+sel.h-68);oc.lineTo(sel.x+sel.w-47,sel.y+sel.h-44);oc.stroke();
+        oc.fillStyle='#ff4d4f';oc.font='bold 12px "Microsoft YaHei UI",sans-serif';
+        oc.fillText('绘制图形（录制时无效）',sel.x+8,sel.y+sel.h-10);
+      }
     }else{$('sSel').textContent='—';$('sAlign').textContent='—';}
-    placeSelbar();
+    if(state==='armed')placeArmbar();else armbar.style.display='none';
+  }
+  function placeArmbar(){
+    armbar.style.display='flex';
+    armbar.style.left=Math.max(4,Math.min(W-armbar.offsetWidth-4,sel.x))+'px';
+    const above=sel.y-armbar.offsetHeight-6;
+    armbar.style.top=(above>=4?above:sel.y+6)+'px';
+  }
+  function drawRecordingOverlay(){
+    oc.clearRect(0,0,W,H);
+    if(!sel.w||!sel.h)return;
+    oc.strokeStyle='rgba(255,255,255,.9)';oc.lineWidth=1;oc.strokeRect(sel.x+.5,sel.y+.5,sel.w-1,sel.h-1);
+    oc.strokeStyle='#f04438';oc.lineWidth=2;oc.strokeRect(sel.x+1,sel.y+1,sel.w-2,sel.h-2);
+  }
+  function placeRecbar(){
+    recbar.style.display='flex';
+    recbar.style.left=Math.max(4,Math.min(W-recbar.offsetWidth-4,sel.x))+'px';
+    const above=sel.y-recbar.offsetHeight-6;
+    recbar.style.top=(above>=4?above:sel.y+6)+'px';
+  }
+  function setRecState(){
+    if(state==='recording'){recbar.className='recbar';$('recStateText').textContent='正在录制';$('btnPause').textContent='暂停';$('dot').className='rdot';}
+    else if(state==='paused'){recbar.className='recbar paused';$('recStateText').textContent='已暂停';$('btnPause').textContent='继续';$('dot').className='rdot';}
+    else if(state==='finalizing'){recbar.className='recbar finalizing';$('recStateText').textContent='正在生成视频';$('dot').className='rdot';}
   }
   function handles(s){
     const x1=s.x,y1=s.y,x2=s.x+s.w,y2=s.y+s.h,mx=(x1+x2)/2,my=(y1+y2)/2;
     return [{id:'nw',x:x1,y:y1},{id:'n',x:mx,y:y1},{id:'ne',x:x2,y:y1},{id:'e',x:x2,y:my},
             {id:'se',x:x2,y:y2},{id:'s',x:mx,y:y2},{id:'sw',x:x1,y:y2},{id:'w',x:x1,y:my}];
-  }
-  function placeSelbar(){
-    if(sel.w<24||sel.h<24){selbar.style.display='none';return;}
-    const w=selbar.offsetWidth||190,h=selbar.offsetHeight||40;
-    let x=sel.x+sel.w-w, y=sel.y+sel.h+8;
-    if(y+h>H){y=sel.y-h-8;}
-    if(y<0){y=sel.y+sel.h-h-8;}
-    x=Math.max(4,Math.min(W-w-4,x));
-    selbar.style.left=x+'px';selbar.style.top=y+'px';selbar.style.display='flex';
   }
   function pos(e){const r=$('stage').getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top};}
   function hit(p){
@@ -309,9 +372,15 @@ select{font-size:12px;padding:4px 6px;border:1px solid #c9cdd4;border-radius:4px
     return null;
   }
   ov.addEventListener('mousedown',e=>{
+    if(state!=='selecting'&&state!=='armed')return;
+    if(e.target.closest('.dlg,.tb'))return;
     const p=pos(e),m=hit(p);
+    if(state==='armed'){
+      if(!m)return; // 待录制只允许拖动选区内部 / 拖手柄，不允许点选区外重置
+      drag={mode:m,sx:p.x,sy:p.y,orig:{...sel}};e.preventDefault();return;
+    }
     drag=m?{mode:m,sx:p.x,sy:p.y,orig:{...sel}}:{mode:'new',sx:p.x,sy:p.y,orig:{x:p.x,y:p.y,w:0,h:0}};
-    if(m){e.preventDefault();}else{sel={x:p.x,y:p.y,w:0,h:0};selbar.style.display='none';}
+    if(m){e.preventDefault();}else{sel={x:p.x,y:p.y,w:0,h:0};}
     drawOverlay();
   });
   window.addEventListener('mousemove',e=>{
@@ -334,64 +403,183 @@ select{font-size:12px;padding:4px 6px;border:1px solid #c9cdd4;border-radius:4px
   window.addEventListener('mouseup',()=>{
     if(!drag)return;
     drag=null;
-    if(sel.w>=8&&sel.h>=8){setState('confirm');hint.textContent='选区已确认：点击「开始录制」或按 Enter；ESC 取消';}
-    else{setState('selecting');hint.textContent='拖动划定录制区域，Enter / 双击开始录制，ESC 取消';}
-    drawOverlay();
+    if(state==='armed'){
+      drawOverlay();placeArmbar();
+      log('已调整选区：'+align(sel.w)+'×'+align(sel.h)+'，点击左上角「开始录制」开始');
+      return;
+    }
+    if(sel.w>=8&&sel.h>=8)enterArmedFromSelection();
+    else{hint.style.display='block';hint.textContent='拖动选择录制区域；松开后调整选区，再点击左上角「开始录制」，ESC 取消';drawOverlay();}
   });
-  ov.addEventListener('dblclick',()=>{if(state==='confirm')openSave();});
 
-  // ---- 录制生命周期 ----
-  function beginSelect(){
-    if(state==='recording'||state==='paused'||state==='finalizing'){requestStop();return;}
-    res.style.display='none';dlg.style.display='none';mask.style.display='none';ctl.style.display='none';
-    sel={x:0,y:0,w:0,h:0};ov.style.display='block';selbar.style.display='none';
-    hint.textContent='拖动划定录制区域，Enter / 双击开始录制，ESC 取消';
-    setState('selecting');drawOverlay();
-    log('进入框选：复用 SelectionModel，坐标 = 虚拟屏物理像素');
+  // ---- 录制设置对话框 ----
+  function refreshQualityUI(){
+    $('qSel').value=quality;
+    $('qDesc').textContent=Q().desc;
+    $('sQuality').textContent=Q().name;
+    $('sFps').textContent=Q().fps+' FPS';
   }
-  function cancelSelect(){ov.style.display='none';selbar.style.display='none';setState('idle');$('sSel').textContent='—';$('sAlign').textContent='—';}
-  function openSave(){
-    if(state!=='confirm')return;
-    if(align(sel.w)<2||align(sel.h)<2){showBalloon('无法录制','录制区域过小，偶数对齐后不足 2×2');return;}
-    setState('save');
-    mask.style.display='block';dlg.style.display='block';
+  function refreshAudioUI(){
+    $('aSel').value=audioSource;
+    $('aSel').disabled=!audioOn;
+    $('audioOn').checked=audioOn;
+    $('audioState').textContent=audioOn?('已开启 · '+AUDIO_LABEL[audioSource]):'不录制声音（默认关闭，不记忆）';
+    $('aDesc').textContent=AUDIO_DESC[audioOn?audioSource:'off'];
+    $('sAudio').textContent=audioOn?AUDIO_LABEL[audioSource]:'关闭';
+  }
+  function defaultName(){
     const d=new Date();
-    $('fname').value='SnapLite_'+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'_'+pad(d.getHours())+pad(d.getMinutes())+pad(d.getSeconds())+'.mp4';
+    return 'SnapLite_'+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'_'+pad(d.getHours())+pad(d.getMinutes())+pad(d.getSeconds())+'.mp4';
   }
-  function closeSave(){dlg.style.display='none';mask.style.display='none';setState('confirm');}
+  function positionDialog(){
+    dlg.style.display='block';
+    const dw=dlg.offsetWidth,dh=dlg.offsetHeight;
+    let x=(W-dw)/2,y=(H-dh)/2;
+    if(dialogOrigin==='toolbar'&&sel.w>0&&sel.h>0){
+      // 已有选区进入时自动避开选区，保留选区可见
+      const right=sel.x+sel.w+16,left=sel.x-dw-16;
+      if(right+dw<=W-4){x=right;y=Math.max(4,Math.min(H-dh-4,sel.y));}
+      else if(left>=4){x=left;y=Math.max(4,Math.min(H-dh-4,sel.y));}
+    }
+    dlg.style.left=Math.max(4,Math.min(W-dw-4,x))+'px';
+    dlg.style.top=Math.max(4,Math.min(H-dh-4,y))+'px';
+  }
+  function openSettings(origin){
+    if(state==='recording'||state==='paused'||state==='finalizing'){requestStop();return;}
+    res.style.display='none';armbar.style.display='none';recbar.style.display='none';balloon.style.display='none';
+    dialogOrigin=origin;
+    dirIdx=0;
+    if(origin==='toolbar'){
+      toolbarSel=sel={x:16,y:86,w:280,h:200};
+      hasAnnotations=true;showAnnotations=true;ignoredAnnotations=false;
+      ov.classList.remove('recording');ov.classList.add('toolbar');ov.style.display='block';
+      hint.style.display='block';hint.textContent='截图选区（含绘制图形）· 点击工具栏「录制」打开录制设置';
+    }else{
+      toolbarSel=null;showAnnotations=false;hasAnnotations=false;ignoredAnnotations=false;
+      sel={x:0,y:0,w:0,h:0};
+      ov.classList.remove('recording','toolbar');ov.style.display='none';hint.style.display='none';
+    }
+    setState('settings');
+    // 每次打开重新初始化：声音默认关闭、来源默认系统声音、画质默认最小文件、路径不记忆
+    $('outDir').value=DIRS[0];
+    $('fname').value=defaultName();
+    quality='min';audioOn=false;audioSource='system';
+    $('annWarn').style.display=hasAnnotations?'block':'none';
+    $('dlgErr').style.display='none';$('dlgErr').textContent='';
+    refreshQualityUI();refreshAudioUI();
+    mask.style.display='block';
+    positionDialog();
+    drawOverlay();
+    log('打开录制设置对话框（'+(origin==='toolbar'?'截图工具栏入口 · 保留已有选区':'热键/托盘入口')+'）');
+  }
+  function cancelSettings(){
+    dlg.style.display='none';mask.style.display='none';$('dlgErr').style.display='none';
+    if(dialogOrigin==='toolbar'&&toolbarSel){
+      sel={...toolbarSel};showAnnotations=true;hasAnnotations=true;
+      ov.classList.remove('recording');ov.classList.add('toolbar');ov.style.display='block';
+      hint.style.display='block';hint.textContent='已取消录制设置，返回截图选区';
+      setState('toolbar');drawOverlay();
+      log('取消录制设置，返回截图选区（绘制图形仍保留）');
+    }else{
+      cancelSelect();
+      log('取消录制设置，未开始录制');
+    }
+  }
+  function validateSettings(){
+    const dir=$('outDir').value.trim();
+    const name=$('fname').value.trim();
+    if(!dir)return {field:'outDir',msg:'请填写保存位置，例如 C:\\Users\\Administrator\\Videos'};
+    if(!/^[A-Za-z]:\\/.test(dir)||/[<>"|?*]/.test(dir))return {field:'outDir',msg:'保存位置需为合法 Windows 绝对路径（以盘符开头，如 C:\\Users\\Administrator\\Videos）'};
+    if(!name)return {field:'fname',msg:'请填写文件名，例如 SnapLite_20261231_193631.mp4'};
+    if(/[<>:"/\\|?*]/.test(name))return {field:'fname',msg:'文件名不能包含 \\ / : * ? " < > | 等字符'};
+    if(!/\.mp4$/i.test(name))return {field:'fname',msg:'文件名需以 .mp4 结尾，例如 SnapLite_20261231_193631.mp4'};
+    return null;
+  }
+  function confirmSettings(){
+    if(state!=='settings')return;
+    const bad=validateSettings();
+    if(bad){
+      const err=$('dlgErr');err.textContent=bad.msg;err.style.display='block';
+      const el=$(bad.field);el.focus();el.select&&el.select();
+      log('设置校验未通过：'+bad.msg,'er');
+      return;
+    }
+    $('dlgErr').style.display='none';
+    const dir=$('outDir').value.trim().replace(/\\+$/,'');
+    const name=$('fname').value.trim();
+    lastPath=dir+'\\'+name;
+    dlg.style.display='none';mask.style.display='none';
+    const q=Q(),audioText=audioOn?AUDIO_LABEL[audioSource]:'关闭';
+    log('录制设置已确认：'+lastPath+'；画质='+q.name+'（'+q.fps+' FPS，码率上限约 '+q.cap+' Mbps）；声音='+audioText,'hi');
+    if(audioOn)log('音频链路：WASAPI '+({system:'系统声音回环',mic:'麦克风',both:'系统声音+麦克风混音'})[audioSource]+' → AAC '+q.aac+' kbps');
+    if(dialogOrigin==='toolbar'&&toolbarSel){
+      sel={...toolbarSel};
+      ignoredAnnotations=hasAnnotations;
+      showAnnotations=false;hasAnnotations=false;
+      ov.classList.remove('recording','toolbar');ov.style.display='block';
+      hint.style.display='block';
+      hint.textContent=ignoredAnnotations?'录制模式下绘制图形无效，已忽略绘制图形；可调整选区，点击左上角「开始录制」':'可调整选区，点击左上角「开始录制」开始；ESC 取消';
+      if(ignoredAnnotations){log('当前选区包含绘制图形：录制模式下绘制图形无效，已忽略','wr');showBalloon('SnapLite','录制模式下绘制图形无效，不会录入视频');}
+      enterArmedFromSelection(true);
+    }else{
+      beginSelectAfterSettings();
+    }
+  }
 
+  // ---- 选区 / 录制生命周期 ----
+  function beginSelectAfterSettings(){
+    res.style.display='none';armbar.style.display='none';recbar.style.display='none';
+    ov.classList.remove('recording','toolbar');ov.style.display='block';
+    sel={x:0,y:0,w:0,h:0};
+    hint.style.display='block';hint.textContent='拖动选择录制区域；松开后调整选区，再点击左上角「开始录制」，ESC 取消';
+    setState('selecting');drawOverlay();
+    log('进入框选：拖动选择区域，复用 SelectionModel，坐标 = 虚拟屏物理像素');
+  }
+  function enterArmedFromSelection(fromToolbar){
+    armbar.style.display='none';
+    ov.classList.remove('recording','toolbar');ov.style.display='block';
+    hint.style.display='block';
+    if(!fromToolbar){
+      hint.textContent='选区已选定：可拖动内部移动或拖手柄缩放，点击左上角「开始录制」开始；ESC 取消';
+      log('选区已选定：'+align(sel.w)+'×'+align(sel.h)+'，进入待录制','hi');
+    }else{
+      if(!hint.textContent)hint.textContent='可调整选区，点击左上角「开始录制」开始；ESC 取消';
+    }
+    setState('armed');drawOverlay();placeArmbar();
+  }
   function startRecording(){
-    lastPath='系统「视频」文件夹\\'+$('fname').value;
-    closeSave();
-    ov.style.display='none';selbar.style.display='none';
+    if(state!=='armed')return;
+    armbar.style.display='none';dlg.style.display='none';mask.style.display='none';
+    hint.style.display='none';
+    ov.classList.remove('toolbar');ov.style.display='block';ov.classList.add('recording');
     recElapsed=0;logicalFrames=0;dropped=0;replayFrames=[];
-    lastTick=performance.now();lastCapture=0;
-    // 控制条放在选区下方外侧（复用 PlaceToolbar 钳制规则），可拖动
-    ctlX=Math.max(4,Math.min(W-ctl.offsetWidth-4, sel.x+sel.w-ctl.offsetWidth));
-    ctlY=sel.y+sel.h+10;
-    if(ctlY+48>H)ctlY=Math.max(4,sel.y-58);
-    ctl.style.left=ctlX+'px';ctl.style.top=ctlY+'px';ctl.style.display='flex';
-    $('dot').className='dot';$('btnPause').textContent='暂停';$('prog').style.width='0%';
-    setState('recording');
-    log('遮罩已销毁；启动 FrameGrabber + VideoEncoder（'+FPS()+' FPS，'+align(sel.w)+'×'+align(sel.h)+'）','hi');
-    log('控制条 SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE) 已生效');
+    lastTick=performance.now();lastCapture=0;captureFps=10;
+    $('prog').style.width='0%';
+    setState('recording');drawRecordingOverlay();setRecState();placeRecbar();
+    const q=Q(),rw=align(sel.w),rh=align(sel.h);
+    log('保留选区边框与左上角录制控制条（WDA_EXCLUDEFROMCAPTURE 不入画）；选区内透出实时桌面','hi');
+    log('启动 FrameGrabber + VideoEncoder（'+q.fps+' FPS，'+rw+'×'+rh+'，H.264 '+q.name+' 码率上限约 '+q.cap+' Mbps）','hi');
+    if(audioOn){
+      const src={system:'系统声音回环',mic:'麦克风',both:'系统声音+麦克风混音'}[audioSource];
+      log('启动 AudioCapture（WASAPI '+src+' → AAC '+q.aac+' kbps），与画面时间轴同步','hi');
+    }else{
+      log('声音录制关闭：输出静音 MP4（AAC 音轨关闭）');
+    }
+    log('左上角录制控制条 SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE) 已生效');
     loop(performance.now());
   }
   let raf=0;
   function loop(t){
     if(state!=='recording')return;
     const dt=t-lastTick;lastTick=t;recElapsed+=dt;
-    const rw=align(sel.w),rh=align(sel.h);
     const expected=Math.floor(recElapsed*FPS()/1000);
-    const add=Math.min(expected-logicalFrames, 4);
+    const add=Math.min(expected-logicalFrames,4);
     if(add>0){
-      // 有界队列 3 帧模拟：60 FPS 下模拟偶发丢帧
       if(FPS()===60&&add>2){dropped+=add-2;}
       logicalFrames+=add;
     }
-    // 每 100 ms 存一帧到回放缓存（10 FPS 回放；仅 Demo 用，真实实现写 MF Sink Writer）
-    if(t-lastCapture>=100){lastCapture=t;storeFrame(rw,rh);}
-    updateStats(t);
+    if(t-lastCapture>=1000/captureFps){lastCapture=t;storeFrame(align(sel.w),align(sel.h));}
+    updateStats();
     raf=requestAnimationFrame(loop);
   }
   function storeFrame(rw,rh){
@@ -409,49 +597,57 @@ select{font-size:12px;padding:4px 6px;border:1px solid #c9cdd4;border-radius:4px
   }
   function togglePause(){
     if(state==='recording'){
-      cancelAnimationFrame(raf);setState('paused');
-      $('dot').className='dot paused';$('btnPause').textContent='继续';
-      log('暂停：停止抓帧，时间戳按已写入帧序号保持连续');
+      cancelAnimationFrame(raf);setState('paused');setRecState();
+      log('暂停：停止抓帧与音频写入，时间戳按已写入帧序号保持连续');
     }else if(state==='paused'){
-      lastTick=performance.now();setState('recording');
-      $('dot').className='dot';$('btnPause').textContent='暂停';
-      log('继续：暂停时长不计入视频时长');
+      lastTick=performance.now();setState('recording');setRecState();
+      log('继续：暂停时长不计入视频/音频时长');
       raf=requestAnimationFrame(loop);
     }
   }
   function requestStop(){
     if(state!=='recording'&&state!=='paused')return;
-    cancelAnimationFrame(raf);setState('finalizing');
-    const rw=align(sel.w),rh=align(sel.h);
+    cancelAnimationFrame(raf);setState('finalizing');setRecState();
+    const rw=align(sel.w),rh=align(sel.h),q=Q();
     $('prog').style.width='0%';
     let p=0;
     const iv=setInterval(()=>{
       p+=20;$('prog').style.width=p+'%';
       if(p>=100){
         clearInterval(iv);
-        ctl.style.display='none';
+        recbar.style.display='none';ov.classList.remove('recording');ov.style.display='none';
         setState('done');
-        const sizeKB=Math.max(12,Math.round(logicalFrames*rw*rh*0.15/1024/30));
+        const secs=recElapsed/1000;
+        const totalKbps=q.cap*1000+(audioOn?q.aac:0);
+        const sizeKB=Math.max(8,Math.round(totalKbps*secs/8*0.55));
+        const audioMeta=audioOn?AUDIO_LABEL[audioSource]+'（AAC '+q.aac+' kbps）':'关闭（静音 MP4）';
         $('meta').innerHTML=
           '<div>路径：<b>'+lastPath+'</b></div>'+
-          '<div>编码：<b>H.264 / MP4（Media Foundation Sink Writer）</b></div>'+
+          '<div>编码：<b>H.264 / MP4（高压缩 VBR）+ AAC</b></div>'+
+          '<div>画质 / 帧率：<b>'+q.name+' / '+q.fps+' FPS（上限约 '+q.cap+' Mbps）</b></div>'+
           '<div>分辨率：<b>'+rw+' × '+rh+'</b>（偶数对齐）</div>'+
-          '<div>帧率 / 时长：<b>'+FPS()+' FPS / '+fmt(recElapsed)+'</b></div>'+
+          '<div>声音：<b>'+audioMeta+'</b></div>'+
           '<div>已写入帧 / 丢帧：<b>'+logicalFrames+' / '+dropped+'</b></div>'+
           '<div>估算体积：<b>约 '+sizeKB+' KB</b></div>';
         res.style.display='block';
         rc.fillStyle='#101720';rc.fillRect(0,0,replay.width,replay.height);
         playReplay();
         showBalloon('SnapLite','已生成视频：'+lastPath);
-        log('Finalize() 成功，生成 MP4（'+logicalFrames+' 帧，丢 '+dropped+' 帧）','hi');
+        log('Finalize() 成功，生成 MP4（'+logicalFrames+' 帧，丢 '+dropped+' 帧；声音：'+(audioOn?'开启':'关闭')+'）','hi');
       }
     },110);
   }
   function discard(){
     if(state!=='recording'&&state!=='paused')return;
-    cancelAnimationFrame(raf);ctl.style.display='none';replayFrames=[];logicalFrames=0;
+    cancelAnimationFrame(raf);recbar.style.display='none';ov.classList.remove('recording');ov.style.display='none';replayFrames=[];logicalFrames=0;
     setState('idle');showBalloon('SnapLite','已放弃录制，未完成文件已删除');
     log('Discard()：Abort Sink Writer 并删除临时文件');
+  }
+  function cancelSelect(){
+    dlg.style.display='none';mask.style.display='none';armbar.style.display='none';recbar.style.display='none';
+    hint.style.display='none';ov.classList.remove('recording','toolbar');ov.style.display='none';
+    sel={x:0,y:0,w:0,h:0};showAnnotations=false;hasAnnotations=false;ignoredAnnotations=false;
+    setState('idle');$('sSel').textContent='—';$('sAlign').textContent='—';
   }
   function playReplay(){
     clearInterval(replayTimer);replayIdx=0;
@@ -468,53 +664,46 @@ select{font-size:12px;padding:4px 6px;border:1px solid #c9cdd4;border-radius:4px
     },100);
   }
 
-  // ---- 控制条拖动 ----
-  ctl.addEventListener('mousedown',e=>{
-    if(e.target.closest('button'))return;
-    ctlDrag={x:e.clientX,y:e.clientY,l:parseInt(ctl.style.left,10),t:parseInt(ctl.style.top,10)};
-    e.preventDefault();
-  });
-  window.addEventListener('mousemove',e=>{
-    if(!ctlDrag)return;
-    ctl.style.left=Math.max(0,Math.min(W-ctl.offsetWidth,ctlDrag.l+e.clientX-ctlDrag.x))+'px';
-    ctl.style.top=Math.max(0,Math.min(H-ctl.offsetHeight,ctlDrag.t+e.clientY-ctlDrag.y))+'px';
-  });
-  window.addEventListener('mouseup',()=>ctlDrag=null);
-
   // ---- 按钮与热键 ----
-  $('btnStart').onclick=beginSelect;
-  $('btnRecGo').onclick=openSave;
-  $('btnRecCancel').onclick=()=>{cancelSelect();log('用户取消框选');};
-  $('btnSaveOk').onclick=startRecording;
-  $('btnSaveCancel').onclick=()=>{closeSave();log('用户取消另存为，未启动录制');};
+  $('btnStart').onclick=()=>openSettings('hotkey');
+  $('btnToolbar').onclick=()=>openSettings('toolbar');
+  $('btnSaveOk').onclick=confirmSettings;
+  $('btnSaveCancel').onclick=cancelSettings;
+  $('btnBrowse').onclick=()=>{dirIdx=(dirIdx+1)%DIRS.length;$('outDir').value=DIRS[dirIdx];log('选择保存位置：'+DIRS[dirIdx]);};
+  $('qSel').onchange=e=>{quality=e.target.value;refreshQualityUI();log('画质档位切换为：'+Q().name+'（'+Q().fps+' FPS，上限约 '+Q().cap+' Mbps）');};
+  $('audioOn').onchange=e=>{audioOn=e.target.checked;refreshAudioUI();log('声音录制：'+(audioOn?'开启 · '+AUDIO_LABEL[audioSource]:'关闭'));};
+  $('aSel').onchange=e=>{if(!audioOn)return;audioSource=e.target.value;refreshAudioUI();log('声音来源切换为：'+AUDIO_LABEL[audioSource]);};
+  $('btnArmStart').onclick=startRecording;
+  $('btnArmCancel').onclick=()=>{cancelSelect();log('用户在待录制阶段取消，未开始录制');};
   $('btnPause').onclick=togglePause;
   $('btnStop').onclick=requestStop;
   $('btnDiscard').onclick=discard;
   $('btnReplay').onclick=playReplay;
   $('btnResClose').onclick=$('btnResX').onclick=()=>{res.style.display='none';clearInterval(replayTimer);};
-  $('fps').onchange=()=>{$('sFps').textContent=FPS()+' FPS';log('目标帧率调整为 '+FPS()+' FPS');};
 
   $('trayIco').onclick=e=>{e.stopPropagation();menu.style.display=menu.style.display==='block'?'none':'block';};
   document.addEventListener('click',()=>menu.style.display='none');
-  $('mRecord').onclick=e=>{e.stopPropagation();menu.style.display='none';beginSelect();};
-  $('mCapture').onclick=e=>{e.stopPropagation();menu.style.display='none';showBalloon('SnapLite','本 Demo 仅演示录制入口；截图流程沿用 v1.0.2 不变');};
-  $('mSettings').onclick=e=>{e.stopPropagation();menu.style.display='none';showBalloon('SnapLite','录制热键 Ctrl+Shift+R、帧率 30 FPS（设置面板省略）');};
-  $('mHelp').onclick=$('mAbout').onclick=$('mQuit').onclick=e=>{e.stopPropagation();menu.style.display='none';showBalloon('SnapLite','by Mr lin · SnapLite v1.0.3');};
+  $('mRecord').onclick=e=>{e.stopPropagation();menu.style.display='none';openSettings('hotkey');};
+  $('mCapture').onclick=e=>{e.stopPropagation();menu.style.display='none';showBalloon('SnapLite','本 Demo 演示录制新流程；截图流程保持不变');};
+  $('mSettings').onclick=e=>{e.stopPropagation();menu.style.display='none';showBalloon('SnapLite','录制热键 Ctrl+Shift+R；录制设置在录制前对话框中调整');};
+  $('mHelp').onclick=$('mAbout').onclick=$('mQuit').onclick=e=>{e.stopPropagation();menu.style.display='none';showBalloon('SnapLite','by Mr lin · SnapLite v1.0.4（规划 Demo）');};
 
   window.addEventListener('keydown',e=>{
-    if(e.ctrlKey&&e.shiftKey&&e.code==='KeyR'){e.preventDefault();beginSelect();}
-    else if(e.key==='Enter'&&state==='confirm'){e.preventDefault();openSave();}
-    else if(e.key==='Enter'&&state==='save'){e.preventDefault();startRecording();}
+    if(e.ctrlKey&&e.shiftKey&&e.code==='KeyR'){
+      e.preventDefault();
+      if(state==='recording'||state==='paused'||state==='finalizing')requestStop();
+      else openSettings('hotkey');
+    }else if(e.key==='Enter'&&state==='settings'){e.preventDefault();confirmSettings();}
     else if(e.key==='Escape'){
-      if(state==='selecting'||state==='confirm')cancelSelect();
-      else if(state==='save')closeSave();
+      if(state==='settings')cancelSettings();
+      else if(state==='selecting'||state==='armed'||state==='toolbar'){cancelSelect();log('用户按 ESC 取消录制流程，未产生文件');}
     }
   });
 
-  // 桌面动画持续运行
   function frame(t){drawDesk(t);updateStats();requestAnimationFrame(frame);}
-  log('SnapLite v1.0.3 区域录制交互 Demo 已就绪（by Mr lin）');
-  log('点击「录制区域」或按 Ctrl+Shift+R 开始');
+  log('SnapLite v1.0.4 录制设置与声音交互 Demo 已就绪（by Mr lin）');
+  log('点击「录制区域」或按 Ctrl+Shift+R：先弹出录制设置对话框');
+  refreshQualityUI();refreshAudioUI();
   requestAnimationFrame(frame);
 })();
 </script>

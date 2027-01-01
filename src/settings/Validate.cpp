@@ -55,7 +55,8 @@ std::vector<FieldError> ValidateSettings(const Settings& s)
     const app::ParseResult recordHotkey = app::ParseHotkey(s.recordHotkey);
     if (!recordHotkey.ok)
         errors.push_back({Field::RecordHotkey, recordHotkey.error});
-    else if (s.recordHotkey == s.hotkey)
+    else if (hotkey.ok && recordHotkey.def.mods == hotkey.def.mods &&
+             recordHotkey.def.vk == hotkey.def.vk)
         errors.push_back({Field::RecordHotkey, L"录制快捷键不能与截图快捷键相同"});
     if (!IsValidRecordFps(s.recordFps))
         errors.push_back({Field::RecordHotkey, L"录制帧率只能是 15 / 24 / 30 / 60"});
