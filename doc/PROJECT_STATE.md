@@ -1,25 +1,25 @@
 # SnapLite 项目状态 / 交接文档（PROJECT_STATE.md）
 
-> 当前版本 **v1.0.8** · 2027-01-02 · 依据 `doc/DESIGN.md`、`doc/PROJECT.md`、`prototype/record-demo.html` / `prototype/record-entry-demo.html` 流程推进
-> 本文件随 `feature/record-v103` 分支分发，供公司 Windows 端排错；此前被项目 `.gitignore` 排除、只留本机。
+> 当前版本 **v1.0.8**（已发布） · 2027-01-02 · 依据 `doc/DESIGN.md`、`doc/PROJECT.md`、`prototype/record-demo.html` / `prototype/record-entry-demo.html` 流程推进
+> 本文件已随 `main` 与 `feature/record-v103` 分发，供公司 Windows 端排错；此前被项目 `.gitignore` 排除、只留本机。
 
 ## 一、当前版本与工作模式
 
 - 当前版本：**v1.0.8**（`CMakeLists.txt` 为唯一版本号来源，已同步 `test_trae/CMakeLists.txt`、manifest、`.rc` 产物名、脚本与全套文档）。
-- 2027-01-02 v1.0.8：修复 v1.0.7 录制设置浮层聚焦输入框时的 `0xC0000005` 崩溃（`EditSubclassProc` 末尾两参数写反，`self = uIdSubclass = 1`，`WM_NCPAINT` 调 `S(2)` 读 `0x25`）；浮层宽度 380 → 440 修复指针高亮说明 / 错误提示 / 画质下拉 / 文件名截断。按 `doc/TEST.md` 11.2 完成实机验收并通过：工具栏 15 项、热键与托盘入口、浮层交互与 ESC、目标文件拦截（不崩溃、不覆盖、聚焦文件名）、系统声音 / 麦克风 / 混合 / 关闭声音四种录制与音画同步、暂停恢复、指针高亮入画、防自录、主设置录制快捷键修改 / 重复拦截 / `settings.json` 语义重复启动回退。自动测试 doctest 148/148（1316 断言）、TRAE 508/508（62,402 断言）、`--selftest` 通过；产物 `SnapLite_v1.0.8.exe` 9,540,608 字节 SHA256 `e4176926da081ca19eb518d932105c894b6b962a437318042638139d85992ba6`，`SnapLite_v1.0.8_portable.zip` 8,014,947 字节 SHA256 `9acc6b364c63e585959fe1305b804632c3ec512738ba32b3ec0afb58f624c8d6`。**尚未提交 / 推送**；验收后在托盘保留运行的 v1.0.8 实例（PID 13232，原配置已恢复）。
+- 2027-01-02 v1.0.8：修复 v1.0.7 录制设置浮层聚焦输入框时的 `0xC0000005` 崩溃（`EditSubclassProc` 末尾两参数写反，`self = uIdSubclass = 1`，`WM_NCPAINT` 调 `S(2)` 读 `0x25`）；浮层宽度 380 → 440 修复指针高亮说明 / 错误提示 / 画质下拉 / 文件名截断。按 `doc/TEST.md` 11.2 完成实机验收并通过：工具栏 15 项、热键与托盘入口、浮层交互与 ESC、目标文件拦截（不崩溃、不覆盖、聚焦文件名）、系统声音 / 麦克风 / 混合 / 关闭声音四种录制与音画同步、暂停恢复、指针高亮入画、防自录、主设置录制快捷键修改 / 重复拦截 / `settings.json` 语义重复启动回退。自动测试 doctest 148/148（1316 断言）、TRAE 508/508（62,402 断言）、`--selftest` 通过；产物 `SnapLite_v1.0.8.exe` 9,540,608 字节 SHA256 `e4176926da081ca19eb518d932105c894b6b962a437318042638139d85992ba6`，`SnapLite_v1.0.8_portable.zip` 8,014,947 字节 SHA256 `9acc6b364c63e585959fe1305b804632c3ec512738ba32b3ec0afb58f624c8d6`。**已提交并推送**：提交 `6806d86` → 已快进合并到 `main` 并推送，注释 tag `v1.0.8` 已推送，GitHub Release `v1.0.8` 已发布（https://github.com/mylxnet/SnapLite/releases/tag/v1.0.8 ，附件 `SnapLite_v1.0.8.exe` / `SnapLite_v1.0.8_portable.zip`，GitHub 返回 SHA256 与本地一致）。验收后在托盘保留运行的 v1.0.8 实例（PID 13232，原配置已恢复）。
 - 2027-01-02 v1.0.7 已完成录制入口分离、设置浮层、指针高亮、音量电平条、主设置录制快捷键，以及全项目审查提出的数据安全 / 并发 / 浮层交互 / DPI / 网络边界 / 语义校验 / 警告清理整改；验收中发现的浮层崩溃与截断已由 v1.0.8 修复。历史产物：`SnapLite_v1.0.7.exe` 9,540,608 字节 SHA256 `0fd5b4f93e19740735b5e9163db882c47e42d39dda5e0746a9d83b332299b3ef`；`SnapLite_v1.0.7_portable.zip` 8,014,942 字节 SHA256 `da1e552146aeec6ee6139d26540b31a8890af4129b7520468915a75f9741698e`。
-- 基线：tag `v1.0.2`（完整克隆，main 分支）；v1.0.3 ~ v1.0.8 均在功能分支 `feature/record-v103`，验收期间远端 `main` 与 Release 保持 v1.0.2 不变。
-- 四阶段流程已全部确认：① 商议需求 → ② DESIGN.md → ③ 界面 demo → ④ PROJECT.md；当前进入编码实现。
+- 发布状态（2027-01-02）：`main`、`origin/main`、`feature/record-v103`、`origin/feature/record-v103` 均在 `6806d86`；tag `v1.0.8` 与 GitHub Release `v1.0.8` 已发布。历史基线 tag `v1.0.2` 及此前 Release 保持不变。
+- 四阶段流程已全部确认：① 商议需求 → ② DESIGN.md → ③ 界面 demo → ④ PROJECT.md；v1.0.8 已完成实现、验收与发布。
 - 交付路径 C：本机 macOS 不构建、不运行、不测试 Windows 程序；用户在公司 Windows 机器拉取后编译与验收。
-- 同步方式（用户 2026-12-28 决定）：Mac 改码 → 一轮一个中文提交 → push 到**独立分支 `feature/record-v103`** → 公司 Windows 切该分支拉取编译；**验收期间远端 `main` 与 Release 保持 v1.0.2 不变**，验收满意经用户拍板后才合并 main + 打 `v1.0.3` tag；不满意则零回滚成本。
-- 本地还原点分支 `backup/before-v103` 指向 `b09bf34`（push 前状态），需要时 `git reset --hard backup/before-v103` 即可回到那一刻；本地 `main` 已与 `origin/main` 对齐到 v1.0.2，避免误推把录屏带上主干。
-- 2026-12-28 作者改写：本机全局 git 身份设为 `mylxnet <mylxnet@qq.com>`；功能分支 4 个提交的 author/committer 由 `admin <admin@admindeMac-mini.local>` 改写为上述身份，并以 `--force-with-lease` 强推 `feature/record-v103`（`064fce8` → `6dab10d`），`main` 仍为 `31342d2`（v1.0.2）。旧提交链留在 `refs/original/refs/heads/feature/record-v103`（`064fce8`）。下文出现的 `bbbbad6` / `89eda50` / `b09bf34` / `064fce8` 均为改写前历史 hash，改写后依次对应 `e0120b7` / `0813871` / `3deb25d` / `6dab10d`。
+- 同步方式（用户 2026-12-28 决定）：功能开发在**独立分支 `feature/record-v103`** 推进，一轮一个中文提交；验收期间远端 `main` 与 Release 保持 v1.0.2 不变。2027-01-02 验收通过并发布 v1.0.8，已快进合并 `main` 并打 `v1.0.8` tag。
+- 历史还原点：`backup/before-v103` 曾指向 `b09bf34`（push 前状态）；2027-01-02 发布后当前本地仅保留 `main` 与 `feature/record-v103`，均在 `6806d86`（v1.0.2 历史仍可由 tag `v1.0.2` 找回）。
+- 2026-12-28 作者改写：本机全局 git 身份设为 `mylxnet <mylxnet@qq.com>`；功能分支 4 个提交的 author/committer 由 `admin <admin@admindeMac-mini.local>` 改写为上述身份，并以 `--force-with-lease` 强推 `feature/record-v103`（`064fce8` → `6dab10d`），当时 `main` 为 `31342d2`（v1.0.2），2027-01-02 已合并至 `6806d86`。旧提交链留在 `refs/original/refs/heads/feature/record-v103`（`064fce8`）。下文出现的 `bbbbad6` / `89eda50` / `b09bf34` / `064fce8` 均为改写前历史 hash，改写后依次对应 `e0120b7` / `0813871` / `3deb25d` / `6dab10d`。
 - 约定约束：推送/建 tag/发 Release 前先说明内容再执行，不擅自 push；二进制不入 git；署名 `by Mr lin`。
-- **2027-01-02 v1.0.7 改动（未提交）**：录制入口与截图工具栏分离（`DefaultToolbar()` 恢复 15 项，删除 `RequestRecordSettings` 工具栏流程）；`App::StartRecord` 用默认选项直接框选，松开即进入待录制；`RecordControlBar::CreateReady` 新增齿轮按钮，点齿轮/再次点或点击遮罩任意处收起；新增非模态 `RecordSettingsPopover`（路径 / 浏览、文件名 / 重新生成、画质、声音开关与来源、指针高亮，改动即时写 `recordConfig_`，不记忆）；录制中控制条新增 5 根音量电平条；`RecordController` 增加 `PointerHighlight` 圆环叠加与 `ComputeRms` 电平；`SettingsDialog` 新增录制快捷键编辑行。**全项目审查整改**：① `ValidateRecordTarget()` 拦截已存在目标文件（浮层实时校验 + 开始录制兜底 + 控制器启动前拒绝），避免覆盖 / 误删已有视频；② 音频电平改为 `atomic<float>`，UI 线程 50ms 轮询，不再跨线程操作控制条窗口；③ 浮层打开时点击遮罩任意位置先收起且不误拖选区、浮层内 ESC 投递 owner 取消、跨 DPI 重建字体与布局；④ HTTP OCR 响应上限 16 MB / 120s，tessdata 下载上限 64 MB / 10min + Content-Length 校验；⑤ 重复热键改为语义比较；⑥ 旧 `RecordSettingsDialog` 移出主构建（文件暂留待确认删除）、删除不可达 `CaptureSession::Run` 的 `EndReason::Record` 分支与 `App::recordDialogOpen_`；⑦ `SetWindowRgn` 失败释放 HRGN、`ApplyCaptureExclusion` 抑制 `-Wcast-function-type`。验证：构建零新增警告，doctest **148/148 用例、1316/1316 断言**，TRAE 独立复核 **508/508 用例、62,380/62,380 断言**，`--selftest` 通过；版本资源 `FileVersion=1.0.7`、`ProductVersion=1.0.7`、`OriginalFilename=SnapLite_v1.0.7.exe`；产物 `SnapLite_v1.0.7.exe` 9,540,608 字节 SHA256 `0fd5b4f93e19740735b5e9163db882c47e42d39dda5e0746a9d83b332299b3ef`；`SnapLite_v1.0.7_portable.zip` 8,014,942 字节 SHA256 `da1e552146aeec6ee6139d26540b31a8890af4129b7520468915a75f9741698e`。仓库仍有未跟踪文件（`tmp/`、`.workbuddy/`、`.miora`、`assets/`、`prototype/record-entry-demo.html`、`src/record/RecordSettingsDialog.*` 等），待用户确认清理 / 入库策略；未擅自删除。遗留限制：录制初始化 `Open` 永久阻塞时超时后仍 `join`；tessdata 未做 SHA-256 固定校验；OCR 仍允许显式 `http://`。
-- **2027-01-01 v1.0.6 改动（未提交）**：修复用户反馈 v1.0.5 实时预览「区域内被放大了」。根因：`OverlayWindow::Draw()` 调用 `DrawBitmap(liveBitmap_, ToRectF(sel), 1.0f, LINEAR, ToRectF(sel))` 时，把选区在屏幕上的局部坐标当成源矩形；但 `liveBitmap_` 已按当前选区裁剪（仅 `sel.w × sel.h`），源矩形越出位图后被 D2D 裁切再拉伸填满目标矩形，表现为画面放大与偏移。修复：源矩形显式改为 `{0, 0, sel.w, sel.h}`，目标矩形保持 `ToRectF(sel)`，实时画面与选区 1:1 对齐；抓屏 / WDA 排除捕获 / 定时器 / 取消恢复冻结 / 待录制跟随逻辑均不变；同步更新注释。验证：`build.sh` 通过（仅 `SettingsDialog.cpp` 既有 `-Wswitch` 警告），doctest **138/138 用例、1205/1205 断言**、TRAE **508/508 用例、62,382/62,382 断言**、`--selftest` 通过；版本资源实测 `FileVersion=1.0.6`、`ProductVersion=1.0.6`、`OriginalFilename=SnapLite_v1.0.6.exe`；产物 `SnapLite_v1.0.6.exe` 9,539,072 字节 SHA256 `37dacadfa171d5a86611f955691610cc3cf76457ea1e720024247948f5bf4abf`；`SnapLite_v1.0.6_portable.zip` 8,013,798 字节 SHA256 `15026052829c74975f489df9cf8249e1c94b37486d7a078c5101d495ee80b696`。界面人工验收待用户确认：本机托盘中仍运行旧版 `SnapLite_v1.0.5`（PID 14980），单实例互斥会唤起旧窗口，未擅自结束用户进程，需用户先退出旧版再打开 v1.0.6。
-- **2027-01-01 v1.0.5 改动（未提交，已由 v1.0.6 修正比例）**：修复用户反馈「点击录制图标的时候，选区内的视频停止了」。`OverlayWindow` 新增选区实时预览：进入录制相关状态（点击工具栏「录制」图标后的设置对话框期间、待录制；以及热键 / 托盘录制模式的框选拖动与待录制）时，对遮罩窗口动态调用 `SetWindowDisplayAffinity(hwnd, 0x11)`（WDA_EXCLUDEFROMCAPTURE）排除屏幕捕获，`kWdaExcludeFromCapture` 常量 + `GetProcAddress` 避免 MinGW 头缺声明；33 ms 定时器（`kLivePreviewTimer=4`，约 30 FPS）按当前选区用 `BitBlt(SRCCOPY|CAPTUREBLT)` 抓真实桌面到复用 32bpp DIB（top-down），补 Alpha 0xFF 后 D2D `CopyFromMemory` 生成 `liveBitmap_`，在 `Draw()` 选区内部覆盖绘制（遮罩之后、标注之前），实现选区实时播放；选区移动/缩放时重建位图跟随；D2D 渲染目标重建后重建实时位图；模态设置对话框期间遮罩定时器与重绘仍正常派发；取消设置停止定时器、恢复 `WDA_NONE` 与冻结截图并保留原选区与绘制图形；`Shutdown` 停止定时器并释放 DIB / 内存 DC / 屏幕 DC / D2D 位图。实测：前置临时 Win32 验证程序确认本机 `WDA+BitBlt` 抓到底层桌面而非红色置顶窗口（已清理）；`build.sh` 编译通过（仅 `SettingsDialog.cpp` 既有 `-Wswitch` 警告），doctest **138/138 用例、1205/1205 断言**、TRAE **508/508 用例、62,382/62,382 断言**、`--selftest` 通过；产物 `SnapLite_v1.0.5.exe` 9,539,072 字节 SHA256 `852f3646019e300ef803e20adc3ae63a64e5fa184fe95d7517981f0c4b144c86`；`SnapLite_v1.0.5_portable.zip` 8,013,808 字节 SHA256 `f2799bd37a7ab41beb45659314887b9176b51cec5bc2d9febf3c66a062118d8e`。界面人工验收待用户确认：本机运行着旧版 `SnapLite_v1.0.4`（PID 15296，单实例互斥会唤起旧窗口），未擅自结束用户进程，需用户先退出旧版再打开 v1.0.5。
-- **2027-01-01 v1.0.4 改动（未提交）**：新增「录制设置」自定义 Win32 对话框（`RecordSettingsDialog`：保存位置 + 浏览、文件名、只读文件格式、画质档位下拉、声音开关 + 声音来源下拉、内联校验、避开选区、绘制图形警告）；新增 `RecordOptions.h` 纯逻辑（档位表、声音来源映射、目录 / 文件名校验、路径拼接、AAC 时间轴 / 混音饱和）；新增 `AudioCapture`（WASAPI 回环 / 麦克风 / 两者混合 → 48 kHz 双声道 16-bit PCM）；`VideoEncoder` 增加 AAC 音频流写入（单 MP4：H.264 + AAC，关闭声音时为静音视频文件）；`RecordController` 增加第三条音频采集线程、音频队列、按活动时间轴补齐采样、暂停丢弃设备旧数据；`OverlayWindow` / `CaptureSession` / `App` 三个入口统一为「设置 → 框选或沿用选区 → 待录制（按钮「开始录制」）→ 开录」，删除视频另存为弹窗；工具栏入口设置对话框避开选区、取消返回原截图选区与标注、确定后待录制忽略绘制图形。验证结果：doctest **138/138 用例、1205/1205 断言**；TRAE **508/508 用例、62,382/62,382 断言**；`--selftest` 通过；临时真实管线程序验证关闭 / 系统声音 / 麦克风 / 两者混合 / 暂停恢复五种场景 MP4 均正常（关闭仅 `avc1`，其余 `avc1+mp4a`，暂停 0.5 s 后音视频时长均 1.167 s）。产物：`SnapLite_v1.0.4.exe` 9,535,488 字节 SHA256 `469fbb23a9a165cde77786e96f99cd83af36d221965a34b36179116c3515be3f`；`SnapLite_v1.0.4_portable.zip` 8,012,401 字节 SHA256 `e3cd822a7922490baa3d7b9e90ab637ffb6dd8082d518dd18ec6de3eecc5ae66`。
-- **2026-12-31 公司端补充改动（历史，已包含在 v1.0.4 中）**：修复 feature/record-v103 编译错误（GCC 10 `wait_until` 改 4 参谓词、doctest 拆分 `&&`）、同步版本号残留（`SnapLite.rc` / `app.manifest` / `main.cpp` / `test_trae`），并按用户确认新增截图工具栏最右「录制」按钮与录制阶段「选区红框 + 左上角录制控制条、无右下角黑色控制条、选区内透明透出实时桌面且鼠标穿透」。同日按用户三项反馈继续修复：① 视频不再带入红色外框/控制条（动态调用 `SetWindowDisplayAffinity(0x11)`，ShowWindow 后无条件调用并记录错误码，日志实测「防自录：生效」、MP4 抽帧无红框）；② 另存为对话框弹出期间选区不消失（遮罩保持置顶，对话框以遮罩为 owner，并自动挪到不遮挡选区的位置，兼容 WacOS 外壳 `ArquivosJanela`）；③ 选定保存目录后不立即录制，进入「待录制」：选区可移动/缩放，左上角「待录制｜录制｜取消」跟随，点「录制」才开录，取消/ESC 退出。已通过 doctest 132/132（1117 断言）、TRAE 504/504（62349 断言）、`--selftest`、实机自动化回归并重新打包（最终 SHA256 见 `doc/TEST.md` 回填表）；上述改动暂未提交，待用户确认后处理。
+- **2027-01-02 v1.0.7 改动（已随 6806d86 提交）**：录制入口与截图工具栏分离（`DefaultToolbar()` 恢复 15 项，删除 `RequestRecordSettings` 工具栏流程）；`App::StartRecord` 用默认选项直接框选，松开即进入待录制；`RecordControlBar::CreateReady` 新增齿轮按钮，点齿轮/再次点或点击遮罩任意处收起；新增非模态 `RecordSettingsPopover`（路径 / 浏览、文件名 / 重新生成、画质、声音开关与来源、指针高亮，改动即时写 `recordConfig_`，不记忆）；录制中控制条新增 5 根音量电平条；`RecordController` 增加 `PointerHighlight` 圆环叠加与 `ComputeRms` 电平；`SettingsDialog` 新增录制快捷键编辑行。**全项目审查整改**：① `ValidateRecordTarget()` 拦截已存在目标文件（浮层实时校验 + 开始录制兜底 + 控制器启动前拒绝），避免覆盖 / 误删已有视频；② 音频电平改为 `atomic<float>`，UI 线程 50ms 轮询，不再跨线程操作控制条窗口；③ 浮层打开时点击遮罩任意位置先收起且不误拖选区、浮层内 ESC 投递 owner 取消、跨 DPI 重建字体与布局；④ HTTP OCR 响应上限 16 MB / 120s，tessdata 下载上限 64 MB / 10min + Content-Length 校验；⑤ 重复热键改为语义比较；⑥ 旧 `RecordSettingsDialog` 移出主构建（文件暂留待确认删除）、删除不可达 `CaptureSession::Run` 的 `EndReason::Record` 分支与 `App::recordDialogOpen_`；⑦ `SetWindowRgn` 失败释放 HRGN、`ApplyCaptureExclusion` 抑制 `-Wcast-function-type`。验证：构建零新增警告，doctest **148/148 用例、1316/1316 断言**，TRAE 独立复核 **508/508 用例、62,380/62,380 断言**，`--selftest` 通过；版本资源 `FileVersion=1.0.7`、`ProductVersion=1.0.7`、`OriginalFilename=SnapLite_v1.0.7.exe`；产物 `SnapLite_v1.0.7.exe` 9,540,608 字节 SHA256 `0fd5b4f93e19740735b5e9163db882c47e42d39dda5e0746a9d83b332299b3ef`；`SnapLite_v1.0.7_portable.zip` 8,014,942 字节 SHA256 `da1e552146aeec6ee6139d26540b31a8890af4129b7520468915a75f9741698e`。`tmp/`、`.workbuddy/` 已被 `.gitignore` 忽略；当前未入库项见第八节。遗留限制：录制初始化 `Open` 永久阻塞时超时后仍 `join`；tessdata 未做 SHA-256 固定校验；OCR 仍允许显式 `http://`。
+- **2027-01-01 v1.0.6 改动（已随 6806d86 提交）**：修复用户反馈 v1.0.5 实时预览「区域内被放大了」。根因：`OverlayWindow::Draw()` 调用 `DrawBitmap(liveBitmap_, ToRectF(sel), 1.0f, LINEAR, ToRectF(sel))` 时，把选区在屏幕上的局部坐标当成源矩形；但 `liveBitmap_` 已按当前选区裁剪（仅 `sel.w × sel.h`），源矩形越出位图后被 D2D 裁切再拉伸填满目标矩形，表现为画面放大与偏移。修复：源矩形显式改为 `{0, 0, sel.w, sel.h}`，目标矩形保持 `ToRectF(sel)`，实时画面与选区 1:1 对齐；抓屏 / WDA 排除捕获 / 定时器 / 取消恢复冻结 / 待录制跟随逻辑均不变；同步更新注释。验证：`build.sh` 通过（仅 `SettingsDialog.cpp` 既有 `-Wswitch` 警告），doctest **138/138 用例、1205/1205 断言**、TRAE **508/508 用例、62,382/62,382 断言**、`--selftest` 通过；版本资源实测 `FileVersion=1.0.6`、`ProductVersion=1.0.6`、`OriginalFilename=SnapLite_v1.0.6.exe`；产物 `SnapLite_v1.0.6.exe` 9,539,072 字节 SHA256 `37dacadfa171d5a86611f955691610cc3cf76457ea1e720024247948f5bf4abf`；`SnapLite_v1.0.6_portable.zip` 8,013,798 字节 SHA256 `15026052829c74975f489df9cf8249e1c94b37486d7a078c5101d495ee80b696`。界面人工验收待用户确认：本机托盘中仍运行旧版 `SnapLite_v1.0.5`（PID 14980），单实例互斥会唤起旧窗口，未擅自结束用户进程，需用户先退出旧版再打开 v1.0.6。
+- **2027-01-01 v1.0.5 改动（已随 6806d86 提交，已由 v1.0.6 修正比例）**：修复用户反馈「点击录制图标的时候，选区内的视频停止了」。`OverlayWindow` 新增选区实时预览：进入录制相关状态（点击工具栏「录制」图标后的设置对话框期间、待录制；以及热键 / 托盘录制模式的框选拖动与待录制）时，对遮罩窗口动态调用 `SetWindowDisplayAffinity(hwnd, 0x11)`（WDA_EXCLUDEFROMCAPTURE）排除屏幕捕获，`kWdaExcludeFromCapture` 常量 + `GetProcAddress` 避免 MinGW 头缺声明；33 ms 定时器（`kLivePreviewTimer=4`，约 30 FPS）按当前选区用 `BitBlt(SRCCOPY|CAPTUREBLT)` 抓真实桌面到复用 32bpp DIB（top-down），补 Alpha 0xFF 后 D2D `CopyFromMemory` 生成 `liveBitmap_`，在 `Draw()` 选区内部覆盖绘制（遮罩之后、标注之前），实现选区实时播放；选区移动/缩放时重建位图跟随；D2D 渲染目标重建后重建实时位图；模态设置对话框期间遮罩定时器与重绘仍正常派发；取消设置停止定时器、恢复 `WDA_NONE` 与冻结截图并保留原选区与绘制图形；`Shutdown` 停止定时器并释放 DIB / 内存 DC / 屏幕 DC / D2D 位图。实测：前置临时 Win32 验证程序确认本机 `WDA+BitBlt` 抓到底层桌面而非红色置顶窗口（已清理）；`build.sh` 编译通过（仅 `SettingsDialog.cpp` 既有 `-Wswitch` 警告），doctest **138/138 用例、1205/1205 断言**、TRAE **508/508 用例、62,382/62,382 断言**、`--selftest` 通过；产物 `SnapLite_v1.0.5.exe` 9,539,072 字节 SHA256 `852f3646019e300ef803e20adc3ae63a64e5fa184fe95d7517981f0c4b144c86`；`SnapLite_v1.0.5_portable.zip` 8,013,808 字节 SHA256 `f2799bd37a7ab41beb45659314887b9176b51cec5bc2d9febf3c66a062118d8e`。界面人工验收待用户确认：本机运行着旧版 `SnapLite_v1.0.4`（PID 15296，单实例互斥会唤起旧窗口），未擅自结束用户进程，需用户先退出旧版再打开 v1.0.5。
+- **2027-01-01 v1.0.4 改动（已随 6806d86 提交）**：新增「录制设置」自定义 Win32 对话框（`RecordSettingsDialog`：保存位置 + 浏览、文件名、只读文件格式、画质档位下拉、声音开关 + 声音来源下拉、内联校验、避开选区、绘制图形警告）；新增 `RecordOptions.h` 纯逻辑（档位表、声音来源映射、目录 / 文件名校验、路径拼接、AAC 时间轴 / 混音饱和）；新增 `AudioCapture`（WASAPI 回环 / 麦克风 / 两者混合 → 48 kHz 双声道 16-bit PCM）；`VideoEncoder` 增加 AAC 音频流写入（单 MP4：H.264 + AAC，关闭声音时为静音视频文件）；`RecordController` 增加第三条音频采集线程、音频队列、按活动时间轴补齐采样、暂停丢弃设备旧数据；`OverlayWindow` / `CaptureSession` / `App` 三个入口统一为「设置 → 框选或沿用选区 → 待录制（按钮「开始录制」）→ 开录」，删除视频另存为弹窗；工具栏入口设置对话框避开选区、取消返回原截图选区与标注、确定后待录制忽略绘制图形。验证结果：doctest **138/138 用例、1205/1205 断言**；TRAE **508/508 用例、62,382/62,382 断言**；`--selftest` 通过；临时真实管线程序验证关闭 / 系统声音 / 麦克风 / 两者混合 / 暂停恢复五种场景 MP4 均正常（关闭仅 `avc1`，其余 `avc1+mp4a`，暂停 0.5 s 后音视频时长均 1.167 s）。产物：`SnapLite_v1.0.4.exe` 9,535,488 字节 SHA256 `469fbb23a9a165cde77786e96f99cd83af36d221965a34b36179116c3515be3f`；`SnapLite_v1.0.4_portable.zip` 8,012,401 字节 SHA256 `e3cd822a7922490baa3d7b9e90ab637ffb6dd8082d518dd18ec6de3eecc5ae66`。
+- **2026-12-31 公司端补充改动（历史，已包含在 v1.0.4 中）**：修复 feature/record-v103 编译错误（GCC 10 `wait_until` 改 4 参谓词、doctest 拆分 `&&`）、同步版本号残留（`SnapLite.rc` / `app.manifest` / `main.cpp` / `test_trae`），并按用户确认新增截图工具栏最右「录制」按钮与录制阶段「选区红框 + 左上角录制控制条、无右下角黑色控制条、选区内透明透出实时桌面且鼠标穿透」。同日按用户三项反馈继续修复：① 视频不再带入红色外框/控制条（动态调用 `SetWindowDisplayAffinity(0x11)`，ShowWindow 后无条件调用并记录错误码，日志实测「防自录：生效」、MP4 抽帧无红框）；② 另存为对话框弹出期间选区不消失（遮罩保持置顶，对话框以遮罩为 owner，并自动挪到不遮挡选区的位置，兼容 WacOS 外壳 `ArquivosJanela`）；③ 选定保存目录后不立即录制，进入「待录制」：选区可移动/缩放，左上角「待录制｜录制｜取消」跟随，点「录制」才开录，取消/ESC 退出。已通过 doctest 132/132（1117 断言）、TRAE 504/504（62349 断言）、`--selftest`、实机自动化回归并重新打包（最终 SHA256 见 `doc/TEST.md` 回填表）；上述改动已包含在 v1.0.4 并随 6806d86 提交。
 
 ## 二、已完成（第 1 步：基础能力）
 
@@ -52,7 +52,7 @@
 
 | 文件 | 改动 |
 |---|---|
-| `src/ui/Toolbar.h/.cpp`、`ToolbarView.cpp` | 新增 `ToolId::Record`、`RecordToolbar()`（开始录制 / 取消两项）与摄像机图标；**最终落地**：`DefaultToolbar()` 末尾追加第 16 项「录制」（tooltip「录制区域」），普通截图工具栏 16 项 |
+| `src/ui/Toolbar.h/.cpp`、`ToolbarView.cpp` | 新增 `ToolId::Record`、`RecordToolbar()`（开始录制 / 取消两项）与摄像机图标；**历史落地**：`DefaultToolbar()` 曾追加第 16 项「录制」（tooltip「录制区域」）；v1.0.7 起录制入口移出工具栏，当前恢复 15 项 |
 | `src/capture/OverlayWindow.h/.cpp` | 构造末尾增 `recordMode=false`；`EndReason::Record`；录制模式精简工具栏、专属顶部提示、隐藏属性栏；确认选区改为 `RequestRecordSave()`（遮罩保持置顶可见、对话框以遮罩为 owner）→ `EnterRecordArmed()` 待录制（选区可移动/缩放、左上角「待录制｜录制｜取消」跟随）→ 点「录制」才 `Finish(Record)` 并返回 `RecordPath()`；取消/ESC 走 `Finish(Cancelled)`；禁用 Ctrl+C / Ctrl+S |
 | `src/capture/CaptureSession.h/.cpp` | `Result::Recorded/RecordFailed`；新增 `IRecordControl` 与 `RunRecord`；**最终落地**：抽出 `StartRecordingFromPath()` 供 `RunRecord` 与 `Run`（`EndReason::Record`）共用，二者从遮罩取最终选区与 `RecordPath()`，不再弹第二次另存为；共享串行锁、局部→绝对坐标换算、控制条消息循环、结果判定与 WM_QUIT 补发 |
 | `src/record/RecordControlBar.h/.cpp`（新增） | **最终落地**：选区边框窗口（色键透明、只画白/红框、鼠标穿透、不压暗外部、选区内透出实时桌面）+ 左上角红色录制控制条（自绘圆角条、状态/计时/暂停继续/停止并生成/放弃、暂停变琥珀色、收尾动画进度条），两个窗口都用动态 `SetWindowDisplayAffinity(0x11)` 防自录并记录错误码；新增 `CreateReady()` / `MoveTo()` 支持待录制「待录制｜录制｜取消」控制条并随选区移动；无右下角黑色控制条、无拖动、无控制条署名；定位由 `record::PlaceBarTopLeft()` 纯逻辑计算 |
@@ -71,12 +71,12 @@
 | `doc/DEPLOY.md`（新增，**可提交**） | 公司 Windows 端 WSL2 + MinGW-w64 + vcpkg 环境搭建、国内镜像源、获取代码、build/test/package 与 TRAE 命令、MF 系统库与 MinGW 兼容注意、12 项验收入口、发布规则与常见问题 |
 | `scripts/build.sh`、`package.sh`、`test.sh` | 第 1 步已升 `v1.0.3`，第 4 步复核产物名一致；`vcpkg.json` 仍固定 `1.0.0` 不动 |
 
-## 三、待办（按 `doc/PROJECT.md` 第 8 节顺序）
+## 三、待办
 
-1. **v1.0.8（含 v1.0.4 ~ v1.0.7）尚未提交 / 推送**：v1.0.8 已按 `doc/TEST.md` 第十一节 11.2 完成实机验收并回填结果（1–7 项主体通过，高 DPI / 多屏、无麦克风 / 拒绝权限、网络边界未测）；等待用户确认后再按「一轮一个中文提交」提交并 push 到 `feature/record-v103`（推送前先说明内容）。仓库清理待用户确认：旧 `RecordSettingsDialog.*`、`tmp/`、`.workbuddy/`、`.miora` 是否删除，`assets/` 与 `prototype/record-entry-demo.html` 是否入库；另外验收时误生成的 `F:\UserFiles\picture\截图\SnapLite_20270102_001359.png` 待用户确认是否删除。
-2. 验收通过后按约定合并 `main` 并打语义化 tag（附件 ASCII 名 + SHA256）。
-3. 可选补项：录制初始化 `Open` 永久阻塞时超时后仍 `join`（异步启动改造）；tessdata 镜像 SHA-256 固定校验；非本机 `http://` 强制 HTTPS 或风险提示；有条件时补测 125% / 150% 高 DPI、多屏、无麦克风 / 拒绝权限与网络边界。
-4. 每步完成后核对 `git status`、版本号三处一致，提交信息中文，提交前逐一确认。
+1. **待用户确认的清理项**：误生成截图 `F:\UserFiles\picture\截图\SnapLite_20270102_001359.png` 是否删除；工作区未入库项 `assets/`、`prototype/record-entry-demo.html`、`src/record/RecordSettingsDialog.cpp/.h`、`按项目设计应用图标.miora` 如何处理；AppData 验收日志 `SnapLite_20270102.log` 与崩溃转储 `SnapLite_crash_20270102_002204.dmp` 是否清理。
+2. **本次 PROJECT_STATE 更新**：已同步第八节收工总结与发布状态，等待用户确认是否提交 / 推送。
+3. **可选补项**：录制初始化 `Open` 永久阻塞时超时后仍 `join`（异步启动改造）；tessdata 镜像 SHA-256 固定校验；非本机 `http://` 强制 HTTPS 或风险提示；有条件时补测 125% / 150% 高 DPI、多屏、无麦克风 / 拒绝权限与第 8 项网络边界。
+4. 每步完成后核对 `git status`、版本号多处一致，提交信息中文，提交前逐一确认。
 
 ## 四、架构决策（留档）
 
@@ -86,7 +86,7 @@
 - **坐标系显式区分**：`OverlayWindow::Selection()` 是整屏位图局部坐标（`screen_ = {0,0,vs.bounds.w,h}`）；`FrameGrabber`/`CaptureRect` 的 region 是屏幕 DC 绝对坐标（可为负）。`ToVirtualScreenLocal` 负责绝对→局部，第 3 步接入时用 `vs.bounds.x/y` 反向换算。
 - **关闭顺序的落地形式**：不在主线程 `join`（会卡住控制条与 Finalize 进度条），改由 `RequestStop` 置 `Stopping` 标志、`grabber` 退出后置 `grabberDone_`，`encoder` 排空队列后自行 `Finalize` 并置终态；语义顺序仍是「grabber 先停 → 队列排空 → Finalize」。`stop_token` 仅作紧急停止/析构兜底。
 - 抓帧与编码解耦，3 帧有界队列丢最旧帧；时间戳按已写入帧序号递增，暂停不跳号。
-- 选区确认后在遮罩内完成「另存为 → 待录制调整选区 → 点左上角录制」，此后才销毁遮罩并开录；录制阶段显示选区边框 + 左上角录制控制条，二者通过动态调用 `SetWindowDisplayAffinity(0x00000011)` 防自录（MinGW 旧头未声明时也能编译生效，失败记录错误码）。
+- 历史流程（v1.0.4～v1.0.6）：选区确认后在遮罩内完成「另存为 → 待录制调整选区 → 点左上角录制」；v1.0.7 起改为独立录制入口直接框选、松开即待录制，设置由左上角齿轮浮层调整，点「开始录制」才校验并开录。录制阶段显示选区边框 + 左上角录制控制条，二者通过动态调用 `SetWindowDisplayAffinity(0x00000011)` 防自录（MinGW 旧头未声明时也能编译生效，失败记录错误码）。
 - 视频另存为放在待录制之前，默认系统「视频」文件夹，不记忆旧路径；对话框期间遮罩保持置顶、选区保持可见，对话框作为遮罩的 owned window 显示在其上。
 - `ISaveDialog` 用新增 `ShowVideo` 扩展，不动 `ImageFormat`，避免波及既有图片编码链路。
 - 录制入口用独立热键（`Ctrl+Shift+R`，id=2）与托盘「录制区域」；设置窗口录入快捷键时两个 `HotkeyService` 一起暂停，保存后按「不得与截图热键相同」规则重注册。
@@ -96,12 +96,12 @@
 
 ## 五、已知限制
 
-- v1.0.4 已支持系统声音 / 麦克风 / 两者混合录音；不做鼠标高亮、不引入 FFmpeg/WGC、不自动安装 N/KN 媒体功能包。
+- v1.0.4 起支持系统声音 / 麦克风 / 两者混合录音；v1.0.7 起支持指针高亮圆环；不引入 FFmpeg/WGC、不自动安装 N/KN 媒体功能包。
 - v1.0.5 选区实时预览依赖 `SetWindowDisplayAffinity(0x11)` 与 `BitBlt`：Windows 10 2004 以下或捕获排除不可用时日志告警并降级为冻结截图；DirectX 独占全屏 / 受保护内容可能抓不到实时画面（实际录制也受同样限制）。
-- 单实例互斥与旧版共用：若托盘仍运行旧版（v1.0.4 / v1.0.5），启动 `SnapLite_v1.0.6.exe` 会唤起旧窗口而不是新版本，验收前请先从托盘退出旧版。
+- 单实例互斥与旧版共用：若托盘仍运行旧版（v1.0.4～v1.0.7），启动 `SnapLite_v1.0.8.exe` 会唤起旧窗口而不是新版本，验收前请先从托盘退出旧版。
 - 「两者混合」为系统声音回环与麦克风的简单线性混音，未做回声消除，扬声器外放时建议只选系统声音或麦克风。
 - 录制画质档位通过 Media Foundation Sink Writer 的平均码率上限实现（未直接访问编码器质量 VBR 接口，码率上限作为回退）；三档参数为最小文件 24 FPS / 2 Mbps / AAC 96k、均衡 30 FPS / 4 Mbps / 128k、高清 30 FPS / 8 Mbps / 160k。
-- 录制设置（目录 / 文件名 / 画质 / 声音）每次由对话框重新填写，不记忆；录制热键仍只能改 `settings.json` 的 `RecordHotkey`；旧 `RecordFps` / `RecordBitrateMbps` 仅兼容保留、不再生效。
+- 录制设置（保存位置 / 文件名 / 画质 / 声音 / 指针高亮）每次在待录制设置浮层中即时调整，不记忆；录制热键可在主设置窗口或 `settings.json` 的 `RecordHotkey` 修改；旧 `RecordFps` / `RecordBitrateMbps` 仅兼容保留、不再生效。
 - 真实音频设备缺失 / 被占用 / 隐私权限拒绝的错误路径尚未在无设备环境实测（代码已分别给出中文原因）；界面交互与实机验收需用户打开应用确认。
 - 按用户 2026-12-28 决定，`doc/DESIGN.md`、`doc/PROJECT.md`、本文件已随 `feature/record-v103` 分发，公司端 clone 后可读并据以排错；公司端可见 README / CHANGELOG / TEST / **DEPLOY** / **COMPANY_GUIDE（公司端操作总清单）** / **DESIGN / PROJECT / PROJECT_STATE** / 源码与原型。`doc/tasks/` 下的临时任务清单仍只留本机。
 - 控制条收尾阶段在自绘条底部画循环平移动画进度条而非伪造百分比：`Finalize` 期间无真实可测进度；左上角控制条在暂停时变琥珀色「已暂停」并停止闪烁。
@@ -148,3 +148,48 @@ bash scripts/test.sh          # doctest + --selftest
 
 公司端完整环境搭建、命令顺序、验收入口与常见问题见 `doc/DEPLOY.md`（可提交，会随 push 到公司端）。
 推送/建 tag/发 Release 前先说明内容，等用户确认再执行。
+
+## 八、收工总结（2027-01-02）
+
+### 1. 完成清单
+
+- v1.0.7 实机验收：按 `doc/TEST.md` 第十一节 11.2 执行，1～7 项主体 PASS，第 8 项可选网络边界未实机验证；v1.0.7 暴露的浮层焦点崩溃在 v1.0.8 修复后复验 PASS。证据：第 5 项音量电平条 / 暂停恢复（音频非静音均值 `-21.0 dB`、最大 `-5.1 dB`；暂停前后 86 帧成品 3.63 s 对比墙钟约 5.5 s；关闭声音 79 帧 3.29 s 无音频流）；第 7 项系统 / 麦克风 / 混合 / 关闭声音四种录制（音画同步：系统 3.63 s、麦克风 2.45 s、混合 2.52 s；无麦克风 / 拒绝权限未模拟）。
+- v1.0.8 修复：`RecordSettingsPopover::EditSubclassProc` 参数顺序修正（末尾改为 `(UINT_PTR subclassId, DWORD_PTR refData)`），解决聚焦输入框 `0xC0000005` 崩溃；浮层宽 380 → 440，解决指针高亮说明 / 错误提示 / 画质下拉 / 文件名截断。
+- 构建与测试：doctest 148/148 用例、1316/1316 断言；TRAE 508/508 用例、62,402/62,402 断言；`--selftest` 通过；版本资源 `FileVersion/ProductVersion=1.0.8`、`OriginalFilename=SnapLite_v1.0.8.exe`。
+- 产物与发布：`dist/SnapLite_v1.0.8.exe` 9,540,608 字节 SHA256 `e4176926da081ca19eb518d932105c894b6b962a437318042638139d85992ba6`；`dist/SnapLite_v1.0.8_portable.zip` 8,014,947 字节 SHA256 `9acc6b364c63e585959fe1305b804632c3ec512738ba32b3ec0afb58f624c8d6`。提交 `6806d86`（57 文件）；已推送 `origin/feature/record-v103`；已快进合并 `main` 并推送 `origin/main`；注释 tag `v1.0.8`（对象 `dd25066` → 提交 `6806d86`）已推送；GitHub Release `v1.0.8`（ID `506698396`，target `main`，正式版）已发布，附件 SHA256 经 GitHub digest 校验一致。
+- 文档同步：版本号与 README / CHANGELOG / TEST / DESIGN / PROJECT / DEPLOY / COMPANY_GUIDE 已随提交同步；本次再把收工总结、发布状态、待办与过时描述更新至本文件。
+
+### 2. 遇到的问题
+
+| 现象 | 根因 | 处理结果 |
+|---|---|---|
+| v1.0.7 录制设置浮层聚焦输入框崩溃（`0xC0000005`） | `EditSubclassProc` 末尾参数顺序写反，`self` 实际为 `uIdSubclass = 1`，`WM_NCPAINT` 访问非法地址 | v1.0.8 修正签名并实机复验（拦截后进程存活、焦点在文件名、已有文件不变） |
+| v1.0.7 浮层说明 / 错误提示 / 画质下拉 / 文件名截断 | 浮层宽 380、内容宽 280 不足 | v1.0.8 宽改为 440（内容宽 340），截图复核完整 |
+| WSL 下 `git push` 挂起且无输出 | WSL `gh 2.4` 凭据配置无法提供有效凭据，`git-remote-https` 等待凭据 | 用仓库外 PAT 经临时 `GIT_ASKPASS` 完成推送；临时脚本已删除，凭据未入库或输出 |
+| `gh` CLI 调用 GitHub API 报 401 | WSL 旧版 `gh` 环境认证与当前 PAT 不兼容 | 改用 `curl` 调用 GitHub API，完成 Release 创建、附件上传与校验 |
+| 验收脚本误触录制并误生成截图 | 自动化脚本操作失误 | 未完成 MP4 已立即用「放弃」清理；截图 `F:\UserFiles\picture\截图\SnapLite_20270102_001359.png` 尚未删除，待确认 |
+| 提交 `6806d86` 正文有错字「指显高亮」 | 提交信息录入笔误，应为「指针高亮」 | 已推送，未擅自 amend，保留原样 |
+
+### 3. 未完成与待确认
+
+- 误生成截图 `F:\UserFiles\picture\截图\SnapLite_20270102_001359.png` 是否删除。
+- 工作区未入库项如何处理：`assets/`、`prototype/record-entry-demo.html`、`src/record/RecordSettingsDialog.cpp/.h`、`按项目设计应用图标.miora`。
+- AppData 验收日志 `SnapLite_20270102.log` 与崩溃转储 `SnapLite_crash_20270102_002204.dmp` 是否清理。
+- 尚未实机覆盖的验收项：高 DPI / 多屏、无麦克风 / 拒绝录音权限、第 8 项可选网络边界。
+- 本次 `doc/PROJECT_STATE.md` 更新是否提交 / 推送。
+
+### 4. 下一步要做的事项
+
+1. **本次文档改动提交 / 推送**：确认后提交本次 `PROJECT_STATE.md` 更新（当前位于 `feature/record-v103`；提交后按需同步 `main` 或保留分支，推送前再确认）。
+2. **清理验收遗留**：决定是否删除误生成截图、AppData 日志与崩溃转储。
+3. **工作区未入库项处置**：决定 `assets/`、`prototype/record-entry-demo.html`、`src/record/RecordSettingsDialog.cpp/.h`、`按项目设计应用图标.miora` 删除 / 忽略 / 入库。
+4. **补充环境类验收**：高 DPI / 多屏、无麦克风 / 拒绝权限、第 8 项可选网络边界（前提：具备对应环境）。
+5. **后续迭代**：继续改动则递增小版本、同步文档、复测打包，并按流程更新 Release。
+
+### 5. 环境与文件状态
+
+- **Git**：当前分支 `feature/record-v103`；`main`、`origin/main`、`feature/record-v103`、`origin/feature/record-v103` 均在 `6806d86`；tag `v1.0.8` 已推送。工作区已跟踪文件无未提交改动，仅保留 5 个未跟踪项（见第 3 节）；本次 `doc/PROJECT_STATE.md` 已修改、尚未提交。
+- **产物**：`dist/SnapLite_v1.0.8.exe` 与 `dist/SnapLite_v1.0.8_portable.zip` 存在且已上传 Release；本地与远端 SHA256 一致。
+- **临时清理**：Windows 临时目录 `sn_accept` 及发布用临时脚本已删除；WSL `/tmp/sn_frames`、`/tmp/trae_cfg.log`、`/tmp/trae_build.log` 已删除；临时安装的 pip `minidump` 已卸载；验收录制文件已清理；`%APPDATA%\SnapLite\settings.json` 已恢复原内容。
+- **运行与保留**：WSL 发行版 `lxsyzd` 可用；托盘此前启动的 `SnapLite_v1.0.8.exe`（PID 13232）可能仍在运行；开发阶段构建中间目录 `~/build/quickocr`、`/root/build/snaplite_trae` 按约定保留未清理。
+- **待清理遗留**：`F:\UserFiles\picture\截图\SnapLite_20270102_001359.png`、`%APPDATA%\SnapLite\logs\SnapLite_20270102.log`、`SnapLite_crash_20270102_002204.dmp`。
